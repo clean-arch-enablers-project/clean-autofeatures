@@ -22,6 +22,8 @@ For example, a ***View Product*** capability may validate its input, check the c
 
 Each autofeature component has a defined responsibility; [Clean Setup](https://github.com/clean-arch-enablers-project/clean-setup/blob/feature/hello-world/concept/README.md) determines which autofeature components participate in a particular workflow.
 
+Autofeature registration and capability declarations supply different parts of that composition. Registration makes an operational component and its integrations available; declarations on an input model, use case, or port supply the requirements that component interprets. Registering autoauth does not by itself specify a capability's permissions, just as registering autocache does not define a cache key for every operation.
+
 ```mermaid
 %%{init: {'theme': 'dark', 'themeVariables': {'lineColor': '#ffffff', 'edgeLabelBackground': '#000000', 'primaryTextColor': '#ffffff'}}}%%
 flowchart TD
@@ -84,6 +86,8 @@ Autofeature components use application declarations and execution information to
 The input constraints checked by autoverify express different requirements. A nonblank requirement rejects empty or whitespace-only text; a required-value constraint separately rejects an absent value. Applications combine required-value and nonblank declarations where both input requirements apply.
 
 For example, ***Create Product*** can require a supplied name containing meaningful text. Additional application-defined validation handles rules that the standard input-validation declarations cannot express.
+
+Nested validation must be declared for the nested input models or collection items that need checking. A constraint on a collection's presence or size does not itself validate every property of each item. These declarations let autoverify distinguish requirements on the containing field from requirements within its contents.
 
 A validation failure prevents the workflow from proceeding and is recorded as a failed execution step. Invalid requests produce [mapped input failures](https://github.com/clean-arch-enablers-project/clean-mapped-exceptions/blob/feature/hello-world/concept/README.md); unsupported input-validation declarations or failures in validation machinery indicate implementation or validation-configuration problems.
 
@@ -149,6 +153,8 @@ Autocache delegates cache lookup and result storage to a registered **cache-stor
 
 Cache configuration defines result lifetime, capacity, and removal behavior according to the selected cache-storage client's capabilities. Removal strategies can include **least recently used (LRU)** and **least frequently used (LFU)**. The selected cache configuration must suit the freshness requirements of the result and the work being skipped.
 
+Autocache participates in pre-run processing by checking for a reusable result. When lookup misses, the operation must finish successfully before its result can be stored for later requests. The cache integration therefore connects lookup with result storage while keeping failures in business execution distinct from reusable results.
+
 <br>
 
 #### Autolog
@@ -158,6 +164,8 @@ Cache configuration defines result lifetime, capacity, and removal behavior acco
 The application supplies the logger integration. Autolog configuration selects simple text or structured output, whether workflow and step input/output are included, and whether failure stack traces are recorded and how many lines are included.
 
 Input/output inclusion and sensitive-field masking are explicit configuration choices. These logging settings determine what recorded execution data becomes part of the published log content.
+
+Sensitive-field declarations are interpreted by the value-extraction component that builds log content. Custom serializers or string representations must apply equivalent exposure rules themselves; selecting a logger destination does not perform field masking.
 
 <br>
 
@@ -192,6 +200,8 @@ These notifications report operational conditions. Business events such as ***Pr
 Autodoc output covers [business entity representations](https://github.com/clean-arch-enablers-project/clean-ontology/blob/feature/hello-world/concept/README.md), [use cases](https://github.com/clean-arch-enablers-project/clean-use-cases/blob/feature/hello-world/concept/README.md), and additional subjects explicitly selected for inspection. It describes [canonical names](https://github.com/clean-arch-enablers-project/clean-ontology/blob/feature/hello-world/concept/README.md) and [ontological functions](https://github.com/clean-arch-enablers-project/clean-ontology/blob/feature/hello-world/concept/README.md), properties, behaviors, [input/output contracts](https://github.com/clean-arch-enablers-project/clean-use-cases/blob/feature/hello-world/concept/README.md) and constraints, capability boundaries, authorization declarations, caching settings, developer notes, and available source code.
 
 Generated documentation is available as machine-readable artifacts that can accompany the delivered application. Documentation tools and other consumers can inspect those artifacts to discover models and capabilities without executing their business logic.
+
+Autodoc separates documentation extraction from documentation consumption. A generator inspects the declared application subjects and produces records; a reader makes the delivered records available to documentation or integration tools. Explicit developer notes add explanations that names, fields, and signatures alone cannot convey.
 
 For example, permission tooling can read documented [action identifiers](https://github.com/clean-arch-enablers-project/clean-ontology/blob/feature/hello-world/concept/README.md), [affected owner types](https://github.com/clean-arch-enablers-project/clean-ontology/blob/feature/hello-world/concept/README.md), and [operation classifications](https://github.com/clean-arch-enablers-project/clean-ontology/blob/feature/hello-world/concept/README.md) to register [actions](https://github.com/clean-arch-enablers-project/clean-ontology/blob/feature/hello-world/concept/README.md) and maintain standard access [policies](https://github.com/clean-arch-enablers-project/clean-ontology/blob/feature/hello-world/concept/README.md). That provisioning is performed by the consuming integration; generating documentation alone does not create [roles](https://github.com/clean-arch-enablers-project/clean-ontology/blob/feature/hello-world/concept/README.md) or grant permissions.
 
