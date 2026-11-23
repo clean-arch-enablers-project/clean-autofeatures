@@ -43,22 +43,24 @@ Autofeature components are organized by when they participate in workflow execut
 
 | Kind | Autofeatures | Participation |
 | --- | --- | --- |
-| **Pre-run** | Autoverify, autoauth, autocache | Verify input, evaluate access, and look for a reusable result before running the business operation. |
-| **During-run** | Autoretry | Apply declared [retry policies](https://github.com/clean-arch-enablers-project/clean-trier/blob/feature/hello-world/concept/README.md) while a [use case](https://github.com/clean-arch-enablers-project/clean-use-cases/blob/feature/hello-world/concept/README.md) or [port](https://github.com/clean-arch-enablers-project/clean-use-cases/blob/feature/hello-world/concept/README.md) operation is being executed. |
+| **Pre-run** | Autoverify, autoauth | Verify input and evaluate access before running the business operation. |
+| **During-run** | Autoretry, autocache | Apply declared [retry policies](https://github.com/clean-arch-enablers-project/clean-trier/blob/feature/hello-world/concept/README.md) and reuse or store results at a [use-case](https://github.com/clean-arch-enablers-project/clean-use-cases/blob/feature/hello-world/concept/README.md) or [port](https://github.com/clean-arch-enablers-project/clean-use-cases/blob/feature/hello-world/concept/README.md) execution boundary. |
 | **Post-run** | Autolog, autometrics, autonotify | Consume completed execution information to produce log content, measurements, and operational notifications. |
 | **During-delivery** | Autodoc | Inspect application declarations and produce documentation as part of building and delivering the software. |
 
 During-delivery refers to building and delivering the application. Pre-run, during-run, and post-run autofeatures participate in individual workflow executions.
 
-These phases identify where the autofeature components belong in the workflow or software delivery lifecycle. [Clean Setup](https://github.com/clean-arch-enablers-project/clean-setup/blob/feature/hello-world/concept/README.md) determines which autofeature components are registered for each phase. A pre-run cache hit can supply the result without executing the business operation, while applicable validation and authorization still precede reuse.
+An autofeature running within an existing unit can record its outcome as an execution annotation on that unit. An autofeature that runs a standalone workflow with its own execution context can record the operations of that workflow as steps.
+
+These phases identify where the autofeature components belong in the workflow or software delivery lifecycle. [Clean Setup](https://github.com/clean-arch-enablers-project/clean-setup/blob/feature/hello-world/concept/README.md) determines which autofeature components are registered for each phase. After applicable validation and authorization, a cache hit at the execution boundary can supply the operation's result.
 
 ```mermaid
 %%{init: {'theme': 'dark', 'themeVariables': {'lineColor': '#ffffff', 'edgeLabelBackground': '#000000', 'primaryTextColor': '#ffffff'}}}%%
 flowchart TD
     lifecycle["<b>Autofeature participation</b>"] --> runtime["<b>Workflow execution</b>"]
     lifecycle --> delivery["<b>Software delivery</b>"]
-    runtime --> before["<b>Pre-run</b><br/>Autoverify · autoauth · autocache"]
-    runtime --> during["<b>During-run</b><br/>Autoretry"]
+    runtime --> before["<b>Pre-run</b><br/>Autoverify · autoauth"]
+    runtime --> during["<b>During-run</b><br/>Autoretry · autocache"]
     runtime --> after["<b>Post-run</b><br/>Autolog · autometrics · autonotify"]
     delivery --> documentation["<b>During-delivery</b><br/>Autodoc"]
 
@@ -89,7 +91,9 @@ For example, ***Create Product*** can require a supplied name containing meaning
 
 Nested validation must be declared for the nested input models or collection items that need checking. A constraint on a collection's presence or size does not itself validate every property of each item. These declarations let autoverify distinguish requirements on the containing field from requirements within its contents.
 
-A validation failure prevents the workflow from proceeding and is recorded as a failed execution step. Invalid requests produce [mapped input failures](https://github.com/clean-arch-enablers-project/clean-mapped-exceptions/blob/feature/hello-world/concept/README.md); unsupported input-validation declarations or failures in validation machinery indicate implementation or validation-configuration problems.
+A validation failure prevents the workflow from proceeding. Autoverify annotates the workflow unit with the verification outcome. Invalid requests produce [mapped input failures](https://github.com/clean-arch-enablers-project/clean-mapped-exceptions/blob/feature/hello-world/concept/README.md); unsupported input-validation declarations or failures in validation machinery indicate implementation or validation-configuration problems.
+
+A workflow can stop validation at the first failure or gather all detected failures before rejecting the input. Gathering failures lets the workflow report each affected field and its reason together.
 
 <br>
 
@@ -133,7 +137,7 @@ Retry declarations specify which failures permit retry, the maximum number of ad
 
 For example, a ***Retrieve Product Availability*** [port](https://github.com/clean-arch-enablers-project/clean-use-cases/blob/feature/hello-world/concept/README.md) can declare retries for temporary service failures. A workflow calling that [port](https://github.com/clean-arch-enablers-project/clean-use-cases/blob/feature/hello-world/concept/README.md) uses its normal contract; autoretry applies the declared retry behavior without requiring the workflow to construct a retry loop. A [use case](https://github.com/clean-arch-enablers-project/clean-use-cases/blob/feature/hello-world/concept/README.md) can likewise declare a [policy](https://github.com/clean-arch-enablers-project/clean-ontology/blob/feature/hello-world/concept/README.md) for retrying its own execution.
 
-Under the hood, autoretry delegates retry execution to [Clean Trier](https://github.com/clean-arch-enablers-project/clean-trier/blob/feature/hello-world/concept/README.md). [Clean Trier](https://github.com/clean-arch-enablers-project/clean-trier/blob/feature/hello-world/concept/README.md) provides the execution mechanism; autoretry connects it to declarations on [application capabilities](https://github.com/clean-arch-enablers-project/clean-use-cases/blob/feature/hello-world/concept/README.md) and [dependency operations](https://github.com/clean-arch-enablers-project/clean-use-cases/blob/feature/hello-world/concept/README.md). From the [use-case](https://github.com/clean-arch-enablers-project/clean-use-cases/blob/feature/hello-world/concept/README.md) and workflow perspective, retry configuration remains declarative.
+Autoretry translates declarations into policies for [Clean Trier](https://github.com/clean-arch-enablers-project/clean-trier/blob/feature/hello-world/concept/README.md). The workflow integration applies those policies around the chosen operation. Trier runs the attempts and handles retry exhaustion. The application specifies retry settings through declarations on its [use cases and ports](https://github.com/clean-arch-enablers-project/clean-use-cases/blob/feature/hello-world/concept/README.md).
 
 Retry scope matters: retrying a [port](https://github.com/clean-arch-enablers-project/clean-use-cases/blob/feature/hello-world/concept/README.md) repeats that dependency operation, while retrying a [use case](https://github.com/clean-arch-enablers-project/clean-use-cases/blob/feature/hello-world/concept/README.md) can repeat the entire workflow, including earlier side effects. Operations must be safe to repeat under their declared [policies](https://github.com/clean-arch-enablers-project/clean-ontology/blob/feature/hello-world/concept/README.md). When both levels have retries, the [port](https://github.com/clean-arch-enablers-project/clean-use-cases/blob/feature/hello-world/concept/README.md) and [use-case](https://github.com/clean-arch-enablers-project/clean-use-cases/blob/feature/hello-world/concept/README.md) [retry policies](https://github.com/clean-arch-enablers-project/clean-trier/blob/feature/hello-world/concept/README.md) must account for their combined number of attempts.
 
@@ -153,31 +157,31 @@ Autocache delegates cache lookup and result storage to a registered **cache-stor
 
 Cache configuration defines result lifetime, capacity, and removal behavior according to the selected cache-storage client's capabilities. Removal strategies can include **least recently used (LRU)** and **least frequently used (LFU)**. The selected cache configuration must suit the freshness requirements of the result and the work being skipped.
 
-Autocache participates in pre-run processing by checking for a reusable result. When lookup misses, the operation must finish successfully before its result can be stored for later requests. The cache integration therefore connects lookup with result storage while keeping failures in business execution distinct from reusable results.
+Autocache participates during execution at the boundary of a use case or port. It checks for a reusable result when the operation is invoked and stores a newly produced result after a successful execution on a cache miss. The lookup and write outcomes are recorded as annotations on the unit for that operation.
+
+Cache maintenance can run as a standalone workflow. For example, a scheduled purge can record the removal of expired entries as a step in its own execution context.
 
 <br>
 
 #### Autolog
 
-**Autolog** creates log content from a completed [execution context](https://github.com/clean-arch-enablers-project/clean-execution-context/blob/feature/hello-world/concept/README.md). It describes the workflow's subject, [correlation identifier](https://github.com/clean-arch-enablers-project/clean-execution-context/blob/feature/hello-world/concept/README.md), duration, outcome, and [recorded steps](https://github.com/clean-arch-enablers-project/clean-execution-context/blob/feature/hello-world/concept/README.md). A logger integration writes that content to the selected destination.
+**Autolog** creates log content from a completed [execution context](https://github.com/clean-arch-enablers-project/clean-execution-context/blob/feature/hello-world/concept/README.md). It describes the workflow unit, [execution identifiers](https://github.com/clean-arch-enablers-project/clean-execution-context/blob/feature/hello-world/concept/README.md), duration, outcome, and recorded steps. A logger integration writes that content to the selected destination.
 
 The application supplies the logger integration. Autolog configuration selects simple text or structured output, whether workflow and step input/output are included, and whether failure stack traces are recorded and how many lines are included.
 
-Input/output inclusion and sensitive-field masking are explicit configuration choices. These logging settings determine what recorded execution data becomes part of the published log content.
-
-Sensitive-field declarations are interpreted by the value-extraction component that builds log content. Custom serializers or string representations must apply equivalent exposure rules themselves; selecting a logger destination does not perform field masking.
+Configuration controls which units include input and output. Sensitive-field declarations control how those values are masked during extraction. An integration that records separate method arguments applies the masking rules when capturing them if its recorded representation carries no sensitivity metadata.
 
 <br>
 
 #### Autometrics
 
-**Autometrics** creates measurements from a completed workflow and its [recorded steps](https://github.com/clean-arch-enablers-project/clean-execution-context/blob/feature/hello-world/concept/README.md). Each measurement includes the subject, [correlation identifier](https://github.com/clean-arch-enablers-project/clean-execution-context/blob/feature/hello-world/concept/README.md), start and end times, duration, outcome, exception when present, and [execution direction](https://github.com/clean-arch-enablers-project/clean-execution-context/blob/feature/hello-world/concept/README.md). Step measurements also identify their parent execution.
+**Autometrics** creates one measurement for a completed workflow and one for each of its [recorded steps](https://github.com/clean-arch-enablers-project/clean-execution-context/blob/feature/hello-world/concept/README.md). Each measurement identifies its unit and includes the available execution identifiers, start and end times, duration, outcome, exception when present, and direction. A step measurement identifies the inner flow as its parent unit.
 
-Autometrics excludes execution-context input and output data from generated measurements by default. An explicit declaration can enable inclusion of the recorded input, output, or both. Recording those values in the [execution context](https://github.com/clean-arch-enablers-project/clean-execution-context/blob/feature/hello-world/concept/README.md) alone does not enable their inclusion in metrics.
+Autometrics excludes execution input and output by default. Configuration enables field selection for the workflow or its steps. Field declarations opt individual values into the separate input and output maps. Metrics retain supported scalar values and omit sensitive fields, even when a field is also selected for measurement.
 
-A **subscriber** is an integration registered to receive these measurements. Applications can supply multiple subscribers, either directly or through [lazy initialization](https://github.com/clean-arch-enablers-project/clean-initializers/blob/feature/hello-world/concept/README.md), to forward records to their chosen monitoring systems.
+A **metric writer** receives these measurements and forwards them to the application's chosen monitoring system. Applications can register multiple writers.
 
-For example, measurements for ***View Product*** can support reports about execution duration and failure rates. Autometrics produces and distributes the individual records; subscribers and monitoring systems perform storage, aggregation, and visualization.
+For example, measurements for ***View Product*** can support reports about execution duration and failure rates. Autometrics distributes the individual records to its writers. Monitoring systems perform storage, aggregation, and visualization.
 
 <br>
 
@@ -185,11 +189,11 @@ For example, measurements for ***View Product*** can support reports about execu
 
 **Autonotify** examines completed workflows and steps for configured conditions that deserve attention. Conditions include execution time exceeding a threshold and selected exception types or [mapped failure categories](https://github.com/clean-arch-enablers-project/clean-mapped-exceptions/blob/feature/hello-world/concept/README.md). Handling additional unexpected exceptions can also be enabled.
 
-A notification carries its subject, [correlation identifier](https://github.com/clean-arch-enablers-project/clean-execution-context/blob/feature/hello-world/concept/README.md), applicable reasons, and exception when present. One execution can produce notifications for both the workflow and individual steps; a recovered step failure can still be relevant even when the workflow succeeds.
+A notification identifies the affected unit and carries the available [execution identifiers](https://github.com/clean-arch-enablers-project/clean-execution-context/blob/feature/hello-world/concept/README.md), applicable reasons, and exception when present. A recovered step failure can produce a notification even when the workflow succeeds.
 
-Registered autonotify subscribers receive operational notifications and implement delivery to the application's chosen destinations. Notification subscribers can be supplied directly or [initialized lazily](https://github.com/clean-arch-enablers-project/clean-initializers/blob/feature/hello-world/concept/README.md).
+Registered **notification writers** receive operational notifications and deliver them to the application's chosen destinations. Writers can be supplied directly or [initialized lazily](https://github.com/clean-arch-enablers-project/clean-initializers/blob/feature/hello-world/concept/README.md).
 
-These notifications report operational conditions. Business events such as ***Product Created*** instead communicate domain changes between workflows. Notification criteria and subscribers define which operational conditions are reported and where they go.
+Notification criteria and writers define which operational conditions are reported and where they go. Business events such as ***Product Created*** communicate domain changes between workflows.
 
 <br>
 
@@ -219,8 +223,8 @@ flowchart LR
     metrics --> measurements["<b>Measurement objects</b>"]
     notify --> notifications["<b>Notifications</b><br/>When criteria match"]
     content --> logger["<b>Logger integration</b>"]
-    measurements --> monitoring["<b>Metric subscribers</b>"]
-    notifications --> recipients["<b>Notification subscribers</b>"]
+    measurements --> monitoring["<b>Metric writers</b>"]
+    notifications --> recipients["<b>Notification writers</b>"]
 
     classDef default fill:#000000,stroke:#ffffff,color:#ffffff
 ```
