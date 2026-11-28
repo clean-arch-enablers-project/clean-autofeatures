@@ -32,8 +32,8 @@ public class AutologEngine implements PostExecutionAutofeature, ExecutionContext
     }
 
     /**
-     * Logs the completed inner flow and its recorded steps. Missing inner flow, outer flow,
-     * and correlation IDs are logged as {@code unknown}.
+     * Logs the completed inner flow and its recorded steps, including each unit's annotations.
+     * Missing inner flow, outer flow, and correlation IDs are logged as {@code unknown}.
      * Formats the message on the caller's thread. Asynchronous mode dispatches writer calls to the
      * configured executor. The inner flow's outcome determines the level for the whole message.
      * Successful flows are logged at info level and failed flows at error level.
@@ -78,6 +78,7 @@ public class AutologEngine implements PostExecutionAutofeature, ExecutionContext
         entry.put("direction", unit.getDirection());
         entry.put("latencyMillis", unit.calculateLatency());
         entry.put("successful", successful);
+        entry.put("annotations", unit.getAnnotations());
         unit.getException().ifPresent(failure -> {
             entry.put("exceptionType", failure.getClass().getName());
             if (stackTraceLines > 0) {

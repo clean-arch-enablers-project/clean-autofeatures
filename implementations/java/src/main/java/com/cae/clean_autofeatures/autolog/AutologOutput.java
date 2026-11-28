@@ -37,11 +37,12 @@ final class AutologOutput {
     }
 
     private static String renderPlainText(Map<String, Object> fields) {
-        var message = new StringBuilder("Inner flow ").append(plainTextId(fields.get("unitId")))
+        var message = new StringBuilder("Inner flow ").append(quotePlainText(fields.get("unitId")))
                 .append(" (").append(fields.get("direction")).append(')')
-                .append(" under outer flow ").append(plainTextId(fields.get("outerFlowId")))
-                .append(" with correlation ID of ").append(plainTextId(fields.get("correlationId")));
+                .append(" under outer flow ").append(quotePlainText(fields.get("outerFlowId")))
+                .append(" with correlation ID of ").append(quotePlainText(fields.get("correlationId")));
         appendOutcome(message, fields);
+        message.append(" | Annotations: ").append(encode(fields.get("annotations")));
 
         var steps = (List<?>) fields.get("steps");
         message.append(" | Inner steps: ").append(steps.stream()
@@ -52,9 +53,15 @@ final class AutologOutput {
     }
 
     private static String renderStep(Map<?, ?> fields) {
-        var message = new StringBuilder("Step ").append(plainTextId(fields.get("unitId")))
+        var message = new StringBuilder("Step ").append(quotePlainText(fields.get("unitId")))
                 .append(" (").append(fields.get("direction")).append(')');
         appendOutcome(message, fields);
+        var annotations = (List<?>) fields.get("annotations");
+        if (!annotations.isEmpty()) {
+            message.append(" It recorded ").append(annotations.stream()
+                    .map(AutologOutput::quotePlainText)
+                    .collect(Collectors.joining(", "))).append('.');
+        }
         appendDetails(message, fields);
         return message.toString();
     }
@@ -80,8 +87,8 @@ final class AutologOutput {
         }
     }
 
-    private static String plainTextId(Object id) {
-        String quoted = quote(String.valueOf(id));
+    private static String quotePlainText(Object value) {
+        String quoted = quote(String.valueOf(value));
         return "'" + quoted.substring(1, quoted.length() - 1).replace("'", "\\'") + "'";
     }
 

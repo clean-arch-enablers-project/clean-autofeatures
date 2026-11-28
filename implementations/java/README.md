@@ -270,6 +270,8 @@ void main() throws NoSuchMethodException {
 
 `AutologEngine` turns a completed context into [log content](../../concept/README.md#autolog). Both formats include the outer flow, inner flow, and correlation IDs and use `unknown` for missing IDs. Structured output uses `unitId` for the inner flow ID. The flow's outcome controls the delivery level, with successful flows written at info level and failed flows at error level. A failure includes its exception type and optionally stack frames.
 
+Autolog includes annotations from the flow and its steps in recording order. Plain text shows the flow's `Annotations: [...]` section alongside `Inner steps`. Each annotated step includes a sentence such as `It recorded 'autocache: hit'.` JSON gives the flow and each step their own `annotations` arrays.
+
 | Java API | Purpose |
 | --- | --- |
 | `AutologConfiguration.SINGLETON`, `new AutologConfiguration()` | Use shared or separate log settings. |

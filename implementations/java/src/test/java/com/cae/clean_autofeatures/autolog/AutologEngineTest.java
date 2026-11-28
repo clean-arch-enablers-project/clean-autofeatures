@@ -71,6 +71,38 @@ class AutologEngineTest {
     }
 
     @Test
+    void logsEachUnitsAnnotationsInBothFormats() {
+        var writer = new RecordingWriter();
+        var configuration = new AutologConfiguration().addLogWriter(writer).setAsync(false);
+        var engine = new AutologEngine(configuration);
+        var context = ExecutionContext.of("checkout", "request-42", null);
+        var flow = context.startInnerFlowAsInbound("check-stock");
+        flow.addAnnotation("autoverify: passed");
+        var step = flow.addOutboundStepOf("lookup-inventory");
+        step.addAnnotations(List.of("autocache: miss", "autocache: write completed"));
+        step.complete();
+        flow.complete();
+
+        engine.run(context);
+        configuration.setStructured(true);
+        engine.run(context);
+
+        assertEquals("Inner flow 'check-stock' (INBOUND) under outer flow 'checkout'"
+                        + " with correlation ID of 'request-42' took about " + flow.calculateLatency()
+                        + "ms and finished successfully. | Annotations: [\"autoverify: passed\"]"
+                        + " | Inner steps: [\"Step 'lookup-inventory' (OUTBOUND) took about " + step.calculateLatency()
+                        + "ms and finished successfully. It recorded 'autocache: miss', 'autocache: write completed'.\"]",
+                writer.info.getFirst());
+        assertEquals("{\"unitId\":\"check-stock\",\"direction\":\"INBOUND\",\"latencyMillis\":" + flow.calculateLatency()
+                        + ",\"successful\":true,\"annotations\":[\"autoverify: passed\"]"
+                        + ",\"outerFlowId\":\"checkout\",\"correlationId\":\"request-42\",\"steps\":[{"
+                        + "\"unitId\":\"lookup-inventory\",\"direction\":\"OUTBOUND\",\"latencyMillis\":"
+                        + step.calculateLatency() + ",\"successful\":true"
+                        + ",\"annotations\":[\"autocache: miss\",\"autocache: write completed\"]}]}",
+                writer.info.getLast());
+    }
+
+    @Test
     void writesPlainFailureWithStepIoAndLimitedStackFrames() {
         var writer = new RecordingWriter();
         var configuration = new AutologConfiguration()
@@ -137,7 +169,7 @@ class AutologEngineTest {
         assertEquals(first.info, second.info);
         assertEquals("Inner flow 'place-order' (LOCAL) under outer flow 'checkout'"
                 + " with correlation ID of 'request-44' took about " + flow.calculateLatency()
-                + "ms and finished successfully."
+                + "ms and finished successfully. | Annotations: []"
                 + " | Inner steps: [\"Step 'reserve-stock' (OUTBOUND) took about "
                 + step.calculateLatency() + "ms and finished successfully.\"]"
                 + " | Input: {\"status\":\"before\",\"self\":\"[circular reference]\"} | Output: \"confirmed\"",
