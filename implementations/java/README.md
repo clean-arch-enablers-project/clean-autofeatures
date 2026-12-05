@@ -35,7 +35,7 @@ A workflow integration owns the execution context and calls the autofeatures sel
 | Before execution | Run Autoverify and then Autoauth against the started context before running business logic or looking up cached results. `PreExecutionAutofeature` identifies pre-execution components. |
 | During execution | Resolve cache keys from the current flow or step with Autocache. Convert declared retry policies and register them with Trier around the operation. `DuringExecutionAutofeature` identifies during-execution components such as `AutocacheEngine`. |
 | After execution | Complete the flow and its steps, then pass the context to Autolog, Autometrics, or Autonotify as configured. These engines implement `PostExecutionAutofeature`. |
-| During delivery | `DuringDeliveryAutofeature` identifies delivery-time components such as the Autodoc placeholder. |
+| During delivery | Run `AutodocEngine` against the selected build outputs to catalog their ontology declarations. |
 
 `ExecutionContextBasedAutofeature.run(ExecutionContext)` is the invocation API for engines that only need the context. Autoauth also takes the class declaring the use case. The shared `SINGLETON` engines use the corresponding shared configurations. To isolate settings or writers, construct a configuration and pass it to the engine.
 
@@ -633,7 +633,42 @@ The writer receives one notification for `reserve-stock`.
 
 #### Autodoc
 
-`AutodocEngine` reserves the delivery-time hook for [documentation generation](../../concept/README.md#autodoc). Documentation generation is pending in the Java implementation.
+`AutodocEngine.SINGLETON.scan(outputs, classLoader)` builds an [ontology catalog](../../concept/README.md#autodoc) from selected class directories and JARs. Supply the outputs that belong to the application and a loader that can resolve their types and dependencies. The scanner inspects classes without initializing them.
+
+The immutable `Map<String, Documentation>` is keyed by binary class name, such as `com.example.RenameDocument`. Each top-level role has its own documentation type. A type with conflicting top-level annotations causes an `InternalMappedException`.
+
+Every entry exposes `component()` with the fully qualified Java name and the fields and methods declared by that type, including private and static members. Fields include their types and modifiers. Methods include their return types, modifiers, ordered parameters, and declared exceptions. The scanner skips synthetic members, such as compiler-generated bridge methods.
+
+Compile the inspected application with `-parameters` to preserve declared method parameter names. When the class file lacks a parameter name, Autodoc uses a positional name such as `arg0` and sets `namePresent()` to `false`.
+
+| Documentation type | What it describes |
+| --- | --- |
+| `BusinessEntityDocumentation` | Canonical names and business roles such as Resource, Actor, and Owner. |
+| `UseCaseDocumentation` | Boundary, authorization, operation type, and affected owner types. |
+| `PortDocumentation` | The port's dependency necessity. |
+| `InboundDependencyDocumentation`, `OutboundDependencyDocumentation` | The component's declared direction at the application boundary. |
+
+```java
+import com.cae.clean_autofeatures.autodoc.AutodocEngine;
+import com.cae.clean_autofeatures.autodoc.Documentation.UseCaseDocumentation;
+import java.nio.file.Path;
+import java.util.List;
+
+class ApplicationCatalog {
+    static void printUseCases(Path classesDirectory, ClassLoader applicationLoader) {
+        var catalog = AutodocEngine.SINGLETON.scan(List.of(classesDirectory), applicationLoader);
+        catalog.values().forEach(documentation -> {
+            if (documentation instanceof UseCaseDocumentation useCase) {
+                var component = useCase.component();
+                System.out.println(component.qualifiedName() + " requires " + useCase.requirement());
+                for (var method : component.methods()) {
+                    System.out.println("  " + method.name() + " " + method.parameters());
+                }
+            }
+        });
+    }
+}
+```
 
 <br>
 <br>

@@ -38,7 +38,7 @@ Read the [concept guide](concept/README.md) to understand the problem, vocabular
 
 Checked items have implementation code in this repository. Unchecked items are language projects or placeholders awaiting implementation. A check indicates code is present, not that a release has been published.
 
-- [x] [Java](implementations/java/README.md) — Java 25 APIs and usage examples for verification, authorization, retries, caching, logging, metrics, and notifications.
+- [x] [Java](implementations/java/README.md) — Java 25 APIs and usage examples for verification, authorization, retries, caching, logging, metrics, notifications, and ontology catalogs.
 - [ ] [C#](implementations/csharp/) — Placeholder; implementation not yet available.
 - [ ] [Go](implementations/go/) — Placeholder; implementation not yet available.
 - [ ] [Python](implementations/python/) — Placeholder; implementation not yet available.
