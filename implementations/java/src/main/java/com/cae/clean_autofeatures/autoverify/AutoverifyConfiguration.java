@@ -59,8 +59,7 @@ public final class AutoverifyConfiguration {
      * @return this configuration
      * @throws InternalMappedException if the annotation type or verifier is null
      */
-    public synchronized <A extends Annotation> AutoverifyConfiguration registerVerifier(
-            Class<A> annotationType, FieldVerifier<A> verifier) {
+    public synchronized <A extends Annotation> AutoverifyConfiguration registerVerifier(Class<A> annotationType, FieldVerifier<A> verifier) {
         var type = Optional.ofNullable(annotationType)
                 .orElseThrow(() -> new InternalMappedException(
                         "Autoverify needs a valid annotation type",
@@ -115,7 +114,11 @@ public final class AutoverifyConfiguration {
          * @param path the field's path from the workflow input
          * @param verifyNested verifies a nested model at its full path
          */
-        public void verify(Field field, Object value, String path, BiConsumer<Object, String> verifyNested) {
+        public void verify(
+            Field field,
+            Object value,
+            String path,
+            BiConsumer<Object, String> verifyNested) {
             this.verifier.verify(field.getAnnotation(this.annotationType), value, path, verifyNested);
         }
     }

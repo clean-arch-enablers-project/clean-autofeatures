@@ -27,13 +27,17 @@ public final class RetryPolicyConverter {
         var policies = new HashMap<Class<? extends Exception>, RetryPolicy>();
         for (var entry : declaration.value()) {
             var exceptionType = entry.exceptionType();
-            try {
-                policies.put(exceptionType, RetryPolicy.of(entry.maxRetries(), entry.baseTime(), entry.timeUnit()));
-            } catch (IllegalArgumentException cause) {
-                throw new InternalMappedException(
-                        "Invalid Autoretry policy", "Exception type: " + exceptionType.getName(), cause);
-            }
+            policies.put(exceptionType, convertPolicy(entry, exceptionType));
         }
         return Map.copyOf(policies);
+    }
+
+    private static RetryPolicy convertPolicy(Autoretry.Policy declaration, Class<? extends Exception> exceptionType) {
+        try {
+            return RetryPolicy.of(declaration.maxRetries(), declaration.baseTime(), declaration.timeUnit());
+        } catch (IllegalArgumentException cause) {
+            throw new InternalMappedException(
+                    "Invalid Autoretry policy", "Exception type: " + exceptionType.getName(), cause);
+        }
     }
 }

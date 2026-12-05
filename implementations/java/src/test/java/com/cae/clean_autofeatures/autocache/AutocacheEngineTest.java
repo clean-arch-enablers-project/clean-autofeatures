@@ -101,7 +101,10 @@ class AutocacheEngineTest {
             }
 
             @Override
-            public void put(String key, Integer value, Unit currentUnit) {
+            public void put(
+                String key,
+                Integer value,
+                Unit currentUnit) {
                 throw failure;
             }
         };
@@ -155,7 +158,10 @@ class AutocacheEngineTest {
         }
 
         @Override
-        public void put(String key, Integer value, Unit currentUnit) {
+        public void put(
+            String key,
+            Integer value,
+            Unit currentUnit) {
             this.key = key;
             this.value = value;
             this.currentUnit = currentUnit;

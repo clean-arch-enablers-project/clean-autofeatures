@@ -3,6 +3,7 @@ package com.cae.clean_autofeatures.autometrics;
 import com.cae.clean_autofeatures.ExecutionContextBasedAutofeature;
 import com.cae.clean_autofeatures.PostExecutionAutofeature;
 import com.cae.clean_execution_context.ExecutionContext;
+import com.cae.clean_execution_context.InnerFlowUnit;
 import com.cae.clean_execution_context.Unit;
 import com.cae.clean_mapped_exceptions.specifics.InternalMappedException;
 
@@ -37,22 +38,32 @@ public class AutometricsEngine implements PostExecutionAutofeature, ExecutionCon
      * The inner flow is delivered first, followed by its steps in recorded order. An empty writer list
      * disables delivery. Asynchronous mode sends the captured metrics through the configured executor.
      * @param executionContext the context of the completed workflow
-     * @throws InternalMappedException if the context is null, a measured unit is incomplete,
+     * @throws InternalMappedException if the context or inner flow is null, a measured unit is incomplete,
      * or a writer fails during synchronous delivery
      */
     @Override
     public void run(ExecutionContext executionContext) {
-        var context = Optional.ofNullable(executionContext)
-                .orElseThrow(() -> new InternalMappedException(
-                        "Autometrics needs a valid ExecutionContext",
-                        "It was null"
-                ));
+        var context = requireContext(executionContext);
+        var flow = Optional.ofNullable(context.getInnerFlow())
+                .orElseThrow(() -> new InternalMappedException("Autometrics requires an inner flow present in the context"));
         var writers = this.configuration.getMetricWriters();
         if (writers.isEmpty()) {
             return;
         }
 
-        var flow = context.getInnerFlow();
+        var metrics = this.collectMetrics(context, flow);
+        this.deliverMetrics(writers, metrics);
+    }
+
+    private static ExecutionContext requireContext(ExecutionContext executionContext) {
+        return Optional.ofNullable(executionContext)
+                .orElseThrow(() -> new InternalMappedException(
+                        "Autometrics needs a valid ExecutionContext",
+                        "It was null"
+                ));
+    }
+
+    private List<Metric> collectMetrics(ExecutionContext context, InnerFlowUnit flow) {
         var correlationId = context.getCorrelationId();
         var outerFlowId = context.getOuterFlowId().orElse(null);
         boolean includeStepIO = this.configuration.isStepIOIncluded();
@@ -61,6 +72,10 @@ public class AutometricsEngine implements PostExecutionAutofeature, ExecutionCon
         for (var step : flow.getSteps()) {
             metrics.add(measure(step, correlationId, outerFlowId, flow.getId(), includeStepIO));
         }
+        return metrics;
+    }
+
+    private void deliverMetrics(List<MetricWriter> writers, List<Metric> metrics) {
         Runnable write = () -> writeToAll(writers, metrics);
         if (this.configuration.isAsync()) {
             this.configuration.getExecutor().execute(write);
@@ -69,8 +84,12 @@ public class AutometricsEngine implements PostExecutionAutofeature, ExecutionCon
         }
     }
 
-    private static Metric measure(Unit unit, String correlationId, String outerFlowId, String parentUnitId,
-                                  boolean includeIO) {
+    private static Metric measure(
+        Unit unit,
+        String correlationId,
+        String outerFlowId,
+        String parentUnitId,
+        boolean includeIO) {
         return new Metric(
                 correlationId,
                 outerFlowId,

@@ -35,9 +35,7 @@ public final class FieldValueReader {
             return findGetter(type, name, fieldType);
         }
 
-        int firstCharacter = name.codePointAt(0);
-        String suffix = Character.toString(Character.toUpperCase(firstCharacter))
-                + name.substring(Character.charCount(firstCharacter));
+        String suffix = accessorSuffix(name);
         if (fieldType == boolean.class || fieldType == Boolean.class) {
             return findGetter(type, "is" + suffix, fieldType)
                     .or(() -> findGetter(type, "get" + suffix, fieldType));
@@ -45,7 +43,16 @@ public final class FieldValueReader {
         return findGetter(type, "get" + suffix, fieldType);
     }
 
-    private static Optional<Method> findGetter(Class<?> type, String name, Class<?> fieldType) {
+    private static String accessorSuffix(String name) {
+        int firstCharacter = name.codePointAt(0);
+        return Character.toString(Character.toUpperCase(firstCharacter))
+                + name.substring(Character.charCount(firstCharacter));
+    }
+
+    private static Optional<Method> findGetter(
+        Class<?> type,
+        String name,
+        Class<?> fieldType) {
         try {
             var getter = type.getMethod(name);
             if (!Modifier.isStatic(getter.getModifiers()) && fieldType.isAssignableFrom(getter.getReturnType())) {

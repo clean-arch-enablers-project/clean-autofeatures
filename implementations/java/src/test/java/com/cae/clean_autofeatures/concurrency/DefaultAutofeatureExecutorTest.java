@@ -109,8 +109,10 @@ class DefaultAutofeatureExecutorTest {
         }
     }
 
-    private static void runUntilReleased(CountDownLatch started, CountDownLatch release,
-                                         CountDownLatch interrupted) {
+    private static void runUntilReleased(
+        CountDownLatch started,
+        CountDownLatch release,
+        CountDownLatch interrupted) {
         started.countDown();
         try {
             release.await();

@@ -15,7 +15,11 @@ public final class NotNullVerifier implements FieldVerifier<NotNull> {
     }
 
     @Override
-    public void verify(NotNull annotation, Object value, String path, BiConsumer<Object, String> verifyNested) {
+    public void verify(
+        NotNull annotation,
+        Object value,
+        String path,
+        BiConsumer<Object, String> verifyNested) {
         Optional.ofNullable(value).orElseThrow(() -> invalidInput(path, "is required"));
     }
 }

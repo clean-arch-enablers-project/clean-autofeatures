@@ -5,6 +5,7 @@ import com.cae.clean_autofeatures.observability.Sensitive;
 import com.cae.clean_autofeatures.observability.SensitiveMasker;
 
 import java.lang.reflect.Array;
+import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -92,7 +93,10 @@ final class AutologOutput {
         return "'" + quoted.substring(1, quoted.length() - 1).replace("'", "\\'") + "'";
     }
 
-    private static Object extract(Object value, IdentityHashMap<Object, Boolean> path, int depth) {
+    private static Object extract(
+        Object value,
+        IdentityHashMap<Object, Boolean> path,
+        int depth) {
         if (value == null || value instanceof String || value instanceof Boolean
                 || NUMBERS.contains(value.getClass())) {
             return value;
@@ -116,35 +120,62 @@ final class AutologOutput {
         }
     }
 
-    private static Object extractNested(Object value, IdentityHashMap<Object, Boolean> path, int depth) {
+    private static Object extractNested(
+        Object value,
+        IdentityHashMap<Object, Boolean> path,
+        int depth) {
         if (value instanceof Optional<?> optional) {
             return extract(optional.orElse(null), path, depth);
         }
         if (value instanceof Map<?, ?> map) {
-            var fields = new LinkedHashMap<String, Object>();
-            map.forEach((key, item) -> {
-                if (key instanceof String name) {
-                    fields.put(name, extract(item, path, depth));
-                }
-            });
-            return fields;
+            return extractMap(map, path, depth);
         }
         if (value instanceof Iterable<?> iterable) {
-            var items = new ArrayList<>();
-            iterable.forEach(item -> items.add(extract(item, path, depth)));
-            return items;
+            return extractIterable(iterable, path, depth);
         }
         if (value.getClass().isArray()) {
-            var items = new ArrayList<>();
-            for (int index = 0; index < Array.getLength(value); index++) {
-                items.add(extract(Array.get(value, index), path, depth));
-            }
-            return items;
+            return extractArray(value, path, depth);
         }
         return extractFields(value, path, depth);
     }
 
-    private static Map<String, Object> extractFields(Object value, IdentityHashMap<Object, Boolean> path, int depth) {
+    private static Map<String, Object> extractMap(
+        Map<?, ?> map,
+        IdentityHashMap<Object, Boolean> path,
+        int depth) {
+        var fields = new LinkedHashMap<String, Object>();
+        map.forEach((key, item) -> {
+            if (key instanceof String name) {
+                fields.put(name, extract(item, path, depth));
+            }
+        });
+        return fields;
+    }
+
+    private static List<Object> extractIterable(
+        Iterable<?> iterable,
+        IdentityHashMap<Object, Boolean> path,
+        int depth) {
+        var items = new ArrayList<>();
+        iterable.forEach(item -> items.add(extract(item, path, depth)));
+        return items;
+    }
+
+    private static List<Object> extractArray(
+        Object array,
+        IdentityHashMap<Object, Boolean> path,
+        int depth) {
+        var items = new ArrayList<>();
+        for (int index = 0; index < Array.getLength(array); index++) {
+            items.add(extract(Array.get(array, index), path, depth));
+        }
+        return items;
+    }
+
+    private static Map<String, Object> extractFields(
+        Object value,
+        IdentityHashMap<Object, Boolean> path,
+        int depth) {
         var fields = new LinkedHashMap<String, Object>();
         for (Class<?> type = value.getClass(); type != Object.class; type = type.getSuperclass()) {
             for (var field : type.getDeclaredFields()) {
@@ -152,18 +183,27 @@ final class AutologOutput {
                         || fields.containsKey(field.getName())) {
                     continue;
                 }
-                try {
-                    var sensitive = field.getAnnotation(Sensitive.class);
-                    var fieldValue = FieldValueReader.read(value, field);
-                    fields.put(field.getName(), sensitive == null
-                            ? extract(fieldValue, path, depth)
-                            : SensitiveMasker.mask(fieldValue, sensitive));
-                } catch (ReflectiveOperationException ignored) {
-                    // Fields that cannot be read are omitted.
-                }
+                captureField(value, field, fields, path, depth);
             }
         }
         return fields;
+    }
+
+    private static void captureField(
+        Object value,
+        Field field,
+        Map<String, Object> fields,
+        IdentityHashMap<Object, Boolean> path,
+        int depth) {
+        try {
+            var sensitive = field.getAnnotation(Sensitive.class);
+            var fieldValue = FieldValueReader.read(value, field);
+            fields.put(field.getName(), sensitive == null
+                    ? extract(fieldValue, path, depth)
+                    : SensitiveMasker.mask(fieldValue, sensitive));
+        } catch (ReflectiveOperationException ignored) {
+            // Fields that cannot be read are omitted.
+        }
     }
 
     private static String encode(Object value) {

@@ -21,7 +21,10 @@ public interface FieldVerifier<A extends Annotation> {
      * @param path the field's path from the workflow input
      * @throws InternalMappedException if the annotation is misconfigured
      */
-    default void verifyDeclaration(A annotation, Class<?> fieldType, String path) {
+    default void verifyDeclaration(
+        A annotation,
+        Class<?> fieldType,
+        String path) {
     }
 
     /**
@@ -33,5 +36,9 @@ public interface FieldVerifier<A extends Annotation> {
      * @throws InputMappedException if the value violates the constraint
      * @throws InternalMappedException if the annotation is misconfigured or verification cannot run
      */
-    void verify(A annotation, Object value, String path, BiConsumer<Object, String> verifyNested);
+    void verify(
+        A annotation,
+        Object value,
+        String path,
+        BiConsumer<Object, String> verifyNested);
 }

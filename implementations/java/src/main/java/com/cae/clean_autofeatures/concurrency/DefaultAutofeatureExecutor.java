@@ -16,7 +16,13 @@ public abstract class DefaultAutofeatureExecutor implements Executor, AutoClosea
      * @param poolName the name used for workers and the shutdown hook
      */
     protected DefaultAutofeatureExecutor(String poolName) {
-        this.pool = new ThreadPoolExecutor(
+        this.pool = createPool(poolName);
+        Runtime.getRuntime().addShutdownHook(
+                Thread.ofPlatform().name(poolName + "-ShutdownHook").unstarted(this::close));
+    }
+
+    private static ThreadPoolExecutor createPool(String poolName) {
+        return new ThreadPoolExecutor(
                 5,
                 10,
                 60,
@@ -29,8 +35,6 @@ public abstract class DefaultAutofeatureExecutor implements Executor, AutoClosea
                     }
                     task.run();
                 });
-        Runtime.getRuntime().addShutdownHook(
-                Thread.ofPlatform().name(poolName + "-ShutdownHook").unstarted(this::close));
     }
 
     /**

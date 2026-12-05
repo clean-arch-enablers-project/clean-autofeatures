@@ -52,50 +52,84 @@ public final class InputVerifier {
         failures.throwIfPresent();
     }
 
-    private void verifyFields(Object input, String prefix, VerificationFailures failures, Set<Object> active) {
+    private void verifyFields(
+        Object input,
+        String prefix,
+        VerificationFailures failures,
+        Set<Object> active) {
         if (!active.add(input)) {
             return;
         }
         try {
-            for (Class<?> type = input.getClass(); type != Object.class; type = type.getSuperclass()) {
-                for (var field : type.getDeclaredFields()) {
-                    if (!Modifier.isStatic(field.getModifiers()) && !field.isSynthetic()) {
-                        String path = prefix + field.getName();
-                        failures.attempt(path, () -> this.verifyField(input, field, path, failures, active));
-                    }
-                }
-            }
+            this.verifyInstanceFields(input, prefix, failures, active);
         } finally {
             active.remove(input);
         }
     }
 
-    private void verifyField(Object input, Field field, String path, VerificationFailures failures,
-                             Set<Object> active) {
+    private void verifyInstanceFields(
+        Object input,
+        String prefix,
+        VerificationFailures failures,
+        Set<Object> active) {
+        for (Class<?> type = input.getClass(); type != Object.class; type = type.getSuperclass()) {
+            for (var field : type.getDeclaredFields()) {
+                if (!Modifier.isStatic(field.getModifiers()) && !field.isSynthetic()) {
+                    String path = prefix + field.getName();
+                    failures.attempt(path, () -> this.verifyField(input, field, path, failures, active));
+                }
+            }
+        }
+    }
+
+    private void verifyField(
+        Object input,
+        Field field,
+        String path,
+        VerificationFailures failures,
+        Set<Object> active) {
+        var registrations = this.findApplicableVerifiers(field, path, failures);
+        if (registrations.isEmpty()) {
+            return;
+        }
+
+        var supplied = readFieldValue(input, field, path);
+        BiConsumer<Object, String> verifyNested =
+                (value, nestedPath) -> this.verifyNested(value, nestedPath, failures, active);
+        for (var registration : registrations) {
+            failures.attempt(path, () -> registration.verify(field, supplied, path, verifyNested));
+        }
+    }
+
+    private List<Registration<?>> findApplicableVerifiers(
+        Field field,
+        String path,
+        VerificationFailures failures) {
         var applicable = new ArrayList<Registration<?>>();
         for (var registration : this.registrations) {
             if (registration.appliesTo(field) && failures.attempt(path, () -> registration.verifyDeclaration(field, path))) {
                 applicable.add(registration);
             }
         }
-        if (applicable.isEmpty()) {
-            return;
-        }
+        return applicable;
+    }
 
-        Object supplied;
+    private static Object readFieldValue(
+        Object input,
+        Field field,
+        String path) {
         try {
-            supplied = FieldValueReader.read(input, field);
+            return FieldValueReader.read(input, field);
         } catch (ReflectiveOperationException cause) {
             throw new InternalMappedException("Could not verify workflow input", "Could not read field '" + path + "'.", cause);
         }
-        BiConsumer<Object, String> verifyNested =
-                (value, nestedPath) -> this.verifyNested(value, nestedPath, failures, active);
-        for (var registration : applicable) {
-            failures.attempt(path, () -> registration.verify(field, supplied, path, verifyNested));
-        }
     }
 
-    private void verifyNested(Object value, String path, VerificationFailures failures, Set<Object> active) {
+    private void verifyNested(
+        Object value,
+        String path,
+        VerificationFailures failures,
+        Set<Object> active) {
         failures.attempt(path, () -> {
             if (isNotModelType(value.getClass())) {
                 throw invalidDeclaration(path, "Nested verification requires an input object here.");

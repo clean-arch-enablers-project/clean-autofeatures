@@ -40,20 +40,22 @@ final class VerificationFailures {
             return;
         }
 
-        MappedException aggregate;
+        var aggregate = this.aggregateFailures();
+        this.failures.forEach(failure -> aggregate.addSuppressed(failure.exception()));
+        throw aggregate;
+    }
+
+    private MappedException aggregateFailures() {
         if (this.failures.stream().anyMatch(failure -> failure.exception() instanceof InternalMappedException)) {
             String details = this.failures.stream()
                     .map(Failure::diagnosticMessage)
                     .collect(Collectors.joining(System.lineSeparator()));
-            aggregate = new InternalMappedException("Could not verify workflow input", details);
-        } else {
-            String message = this.failures.stream()
-                    .map(Failure::publicMessage)
-                    .collect(Collectors.joining(System.lineSeparator()));
-            aggregate = new InputMappedException(message);
+            return new InternalMappedException("Could not verify workflow input", details);
         }
-        this.failures.forEach(failure -> aggregate.addSuppressed(failure.exception()));
-        throw aggregate;
+        String message = this.failures.stream()
+                .map(Failure::publicMessage)
+                .collect(Collectors.joining(System.lineSeparator()));
+        return new InputMappedException(message);
     }
 
     private record Failure(String path, MappedException exception) {

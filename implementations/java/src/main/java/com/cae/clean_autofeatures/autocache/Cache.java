@@ -24,7 +24,10 @@ public interface Cache<V> extends AutoCloseable {
      * @param value the result to store, or null to skip storage
      * @param currentUnit the unit that produced the result, or null for direct storage use
      */
-    void put(String key, V value, Unit currentUnit);
+    void put(
+        String key,
+        V value,
+        Unit currentUnit);
 
     /** Releases any resources owned by the cache. Override when the implementation requires cleanup. */
     @Override

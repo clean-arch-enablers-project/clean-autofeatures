@@ -55,18 +55,24 @@ public final class SensitiveMasker {
         if (fixedMaskLength > 0) {
             return "*".repeat(fixedMaskLength);
         }
+        return scalarText(value).map(text -> maskByLength(text, settings)).orElse("***");
+    }
+
+    private static Optional<String> scalarText(Object value) {
         if (value == null) {
-            return "***";
+            return Optional.empty();
         }
-        String original;
         if (value instanceof Enum<?> constant) {
-            original = constant.name();
-        } else if (value instanceof String || value instanceof Character || value instanceof Boolean
-                || NUMBERS.contains(value.getClass())) {
-            original = value.toString();
-        } else {
-            return "***";
+            return Optional.of(constant.name());
         }
+        if (value instanceof String || value instanceof Character || value instanceof Boolean
+                || NUMBERS.contains(value.getClass())) {
+            return Optional.of(value.toString());
+        }
+        return Optional.empty();
+    }
+
+    private static String maskByLength(String original, Sensitive settings) {
         int length = original.codePointCount(0, original.length());
         int visible = Math.clamp(settings.unmaskedAmount(), 0, Math.max(0, length - 1));
         String hidden = "*".repeat(length - visible);

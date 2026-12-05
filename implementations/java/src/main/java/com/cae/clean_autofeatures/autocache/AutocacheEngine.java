@@ -36,8 +36,7 @@ public final class AutocacheEngine implements DuringExecutionAutofeature {
      * @throws InternalMappedException if an argument is null or the unit has no valid cache key
      */
     public <V> Optional<V> get(Unit currentUnit, Cache<V> cache) {
-        if (cache == null)
-            throw new InternalMappedException("Cache is null");
+        requireCache(cache);
         var key = resolveKey(currentUnit);
         try {
             var result = cache.get(key, currentUnit);
@@ -58,9 +57,11 @@ public final class AutocacheEngine implements DuringExecutionAutofeature {
      * @param <V> the cached result type
      * @throws InternalMappedException if the unit or cache is null or the unit has no valid cache key
      */
-    public <V> void put(Unit currentUnit, Cache<V> cache, V result) {
-        if (cache == null)
-            throw new InternalMappedException("Cache is null");
+    public <V> void put(
+        Unit currentUnit,
+        Cache<V> cache,
+        V result) {
+        requireCache(cache);
         var key = resolveKey(currentUnit);
         try {
             cache.put(key, result, currentUnit);
@@ -69,6 +70,10 @@ public final class AutocacheEngine implements DuringExecutionAutofeature {
             throw failure;
         }
         currentUnit.addAnnotation(result == null ? "autocache: write skipped" : "autocache: write completed");
+    }
+
+    private static void requireCache(Cache<?> cache) {
+        Optional.ofNullable(cache).orElseThrow(() -> new InternalMappedException("Cache is null"));
     }
 
     private static String resolveKey(Unit currentUnit) {

@@ -4,6 +4,7 @@ import com.cae.clean_autofeatures.ExecutionContextBasedAutofeature;
 import com.cae.clean_autofeatures.PreExecutionAutofeature;
 import com.cae.clean_autofeatures.autoverify.verifiers.InputVerifier;
 import com.cae.clean_execution_context.ExecutionContext;
+import com.cae.clean_execution_context.InnerFlowUnit;
 import com.cae.clean_mapped_exceptions.specifics.InputMappedException;
 import com.cae.clean_mapped_exceptions.specifics.InternalMappedException;
 
@@ -35,31 +36,43 @@ public class AutoverifyEngine implements PreExecutionAutofeature, ExecutionConte
      * When the flow has no input, verification is skipped.
      * @param executionContext the context of the workflow about to run
      * @throws InputMappedException if an input value violates a constraint
-     * @throws InternalMappedException if the context is null, a constraint is unsupported, or verification cannot run
+     * @throws InternalMappedException if the context or inner flow is null, a constraint is unsupported,
+     * or verification cannot run
      */
     @Override
     public void run(ExecutionContext executionContext) {
-        var flow = Optional.ofNullable(executionContext)
-                .map(ExecutionContext::getInnerFlow)
+        var flow = requireInnerFlow(executionContext);
+        flow.getInput().ifPresent(input -> this.verifyFlowInput(flow, input));
+    }
+
+    private static InnerFlowUnit requireInnerFlow(ExecutionContext executionContext) {
+        var context = Optional.ofNullable(executionContext)
                 .orElseThrow(() -> new InternalMappedException(
                         "Autoverify needs a valid ExecutionContext",
                         "It was null"
                 ));
-        flow.getInput().ifPresent(input -> {
-            try {
-                var settings = this.configuration.snapshot();
-                new InputVerifier(settings.registrations(), settings.verificationMode()).verify(input);
-            } catch (InputMappedException failure) {
-                flow.addAnnotation("autoverify: rejected");
-                throw failure;
-            } catch (InternalMappedException failure) {
-                flow.addAnnotation("autoverify: failed");
-                throw failure;
-            } catch (RuntimeException cause) {
-                flow.addAnnotation("autoverify: failed");
-                throw new InternalMappedException("Could not verify workflow input", cause);
-            }
-            flow.addAnnotation("autoverify: passed");
-        });
+        return Optional.ofNullable(context.getInnerFlow())
+                .orElseThrow(() -> new InternalMappedException("Autoverify requires an inner flow present in the context"));
+    }
+
+    private void verifyFlowInput(InnerFlowUnit flow, Object input) {
+        try {
+            this.verifyInput(input);
+        } catch (InputMappedException failure) {
+            flow.addAnnotation("autoverify: rejected");
+            throw failure;
+        } catch (InternalMappedException failure) {
+            flow.addAnnotation("autoverify: failed");
+            throw failure;
+        } catch (RuntimeException cause) {
+            flow.addAnnotation("autoverify: failed");
+            throw new InternalMappedException("Could not verify workflow input", cause);
+        }
+        flow.addAnnotation("autoverify: passed");
+    }
+
+    private void verifyInput(Object input) {
+        var settings = this.configuration.snapshot();
+        new InputVerifier(settings.registrations(), settings.verificationMode()).verify(input);
     }
 }

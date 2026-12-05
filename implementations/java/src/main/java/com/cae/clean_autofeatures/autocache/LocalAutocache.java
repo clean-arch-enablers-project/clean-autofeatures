@@ -41,6 +41,17 @@ public final class LocalAutocache<V> implements Cache<V> {
     }
 
     LocalAutocache(Autocache configuration, LongSupplier nanoTime) {
+        var settings = requireValidSettings(configuration);
+        int cleanupInterval = requireCleanupInterval(settings.ttlBasedCleanupFrequency());
+        this.nanoTime = nanoTime;
+        this.ttlNanos = settings.ttlTimeUnit().toNanos(settings.ttl());
+        this.capacity = settings.size();
+        this.evictionType = settings.evictionType();
+        this.cleanup = CLEANUP_EXECUTOR.scheduleWithFixedDelay(this::purgeExpired,
+                cleanupInterval, cleanupInterval, settings.ttlBasedCleanupFrequencyTimeUnit());
+    }
+
+    private static Autocache requireValidSettings(Autocache configuration) {
         var settings = Optional.ofNullable(configuration)
                 .orElseThrow(() -> new InternalMappedException("Autocache needs a valid configuration", "It was null"));
         if (settings.ttl() < 0) {
@@ -49,17 +60,14 @@ public final class LocalAutocache<V> implements Cache<V> {
         if (settings.size() < 1) {
             throw new InternalMappedException("Autocache capacity must be positive");
         }
-        int cleanupInterval = settings.ttlBasedCleanupFrequency();
+        return settings;
+    }
+
+    private static int requireCleanupInterval(int cleanupInterval) {
         if (cleanupInterval < 1) {
             throw new InternalMappedException("Autocache TTL cleanup interval must be positive");
         }
-
-        this.nanoTime = nanoTime;
-        this.ttlNanos = settings.ttlTimeUnit().toNanos(settings.ttl());
-        this.capacity = settings.size();
-        this.evictionType = settings.evictionType();
-        this.cleanup = CLEANUP_EXECUTOR.scheduleWithFixedDelay(this::purgeExpired,
-                cleanupInterval, cleanupInterval, settings.ttlBasedCleanupFrequencyTimeUnit());
+        return cleanupInterval;
     }
 
     /**
@@ -76,7 +84,10 @@ public final class LocalAutocache<V> implements Cache<V> {
      * @throws InternalMappedException if the key is null or the cache is closed
      */
     @Override
-    public void put(String key, V value, Unit currentUnit) {
+    public void put(
+        String key,
+        V value,
+        Unit currentUnit) {
         this.store(requireKey(key), value);
     }
 
@@ -104,19 +115,24 @@ public final class LocalAutocache<V> implements Cache<V> {
         if (this.entries.containsKey(key)) {
             return;
         }
-        if (this.entries.size() == this.capacity) {
-            this.entries.remove(this.evictionCandidate());
-        }
+        this.evictIfFull();
         this.entries.put(key, new Entry<>(value, now));
     }
 
-    private String evictionCandidate() {
+    private void evictIfFull() {
+        if (this.entries.size() == this.capacity) {
+            var key = this.evictionType == AutocacheEvictionTypes.LFU
+                    ? this.leastFrequentlyUsedKey()
+                    : this.entries.firstEntry().getKey();
+            this.entries.remove(key);
+        }
+    }
+
+    private String leastFrequentlyUsedKey() {
         var candidate = this.entries.firstEntry();
-        if (this.evictionType == AutocacheEvictionTypes.LFU) {
-            for (var entry : this.entries.entrySet()) {
-                if (entry.getValue().reads < candidate.getValue().reads) {
-                    candidate = entry;
-                }
+        for (var entry : this.entries.entrySet()) {
+            if (entry.getValue().reads < candidate.getValue().reads) {
+                candidate = entry;
             }
         }
         return candidate.getKey();

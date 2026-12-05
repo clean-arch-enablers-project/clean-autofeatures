@@ -8,7 +8,7 @@
 
 Use Clean Autofeatures on Java 25 to validate workflow inputs, apply declared retries and caching, and report completed work through logs, metrics, and notifications. The [concept guide](../../concept/README.md#four-participation-phases) describes when each autofeature participates.
 
-Maven brings in Clean Execution Context, Clean Initializers, and Clean Trier automatically with this artifact. Clean Mapped Exceptions is also available transitively.
+Maven brings in Clean Execution Context, Clean Initializers, Clean Trier, and Clean Ontology automatically with this artifact. Clean Mapped Exceptions is also available transitively.
 
 <br>
 
@@ -32,12 +32,14 @@ A workflow integration owns the execution context and calls the autofeatures sel
 
 | Phase | Java components and responsibilities |
 | --- | --- |
-| Before execution | Run Autoverify against the started context before running business logic or looking up cached results. `PreExecutionAutofeature` identifies pre-execution components. |
+| Before execution | Run Autoverify and then Autoauth against the started context before running business logic or looking up cached results. `PreExecutionAutofeature` identifies pre-execution components. |
 | During execution | Resolve cache keys from the current flow or step with Autocache. Convert declared retry policies and register them with Trier around the operation. `DuringExecutionAutofeature` identifies during-execution components such as `AutocacheEngine`. |
 | After execution | Complete the flow and its steps, then pass the context to Autolog, Autometrics, or Autonotify as configured. These engines implement `PostExecutionAutofeature`. |
 | During delivery | `DuringDeliveryAutofeature` identifies delivery-time components such as the Autodoc placeholder. |
 
-`ExecutionContextBasedAutofeature.run(ExecutionContext)` is the common invocation API for context-based engines. The shared `SINGLETON` engines use the corresponding shared configurations. To isolate settings or writers, construct a configuration and pass it to the engine.
+`ExecutionContextBasedAutofeature.run(ExecutionContext)` is the invocation API for engines that only need the context. Autoauth also takes the class declaring the use case. The shared `SINGLETON` engines use the corresponding shared configurations. To isolate settings or writers, construct a configuration and pass it to the engine.
+
+The inner flow records one local workflow execution. Start it on the context, for example with `startInnerFlowAsLocal(...)`, before calling the pre-execution engines. Complete it before calling the post-execution engines. A missing inner flow raises `InternalMappedException` in Autoverify, Autolog, Autometrics, and Autonotify, and in Autoauth when it checks a protected use case.
 
 The three post-execution engines capture their output before handing it to their writers. Use `setAsync(false)` for delivery on the calling thread or `setExecutor(executor)` with asynchronous delivery for an application-owned executor. The default executors use bounded queues and run the task on the caller when the pool and queue are full.
 
@@ -138,7 +140,182 @@ void main() {
 
 #### Autoauth
 
-`AutoauthEngine` reserves the pre-execution hook for [authorization](../../concept/README.md#autoauth). Authorization checks are pending in Java.
+`AutoauthEngine` checks a class-level `@UseCase` declaration before the workflow runs. It checks scopes for internal use cases and [role-based access control](../../concept/README.md#role-based-access-control) for edge use cases.
+
+A class without `@UseCase` skips Autoauth. Clean Ontology `1.0.0-RC3` requires every `@UseCase` to select `SCOPES` or `RBAC` and has no explicit open mode. A blank `requirement` is invalid for either strategy.
+
+The workflow integration starts the inner flow with the authenticated actor and any input. It calls `run(context, useCaseType)` after input verification and before cache lookup or business execution. The engine appends `autoauth: allowed`, `autoauth: denied`, or `autoauth: failed` when it evaluates a declaration. The integration completes the flow.
+
+| Java API | Purpose |
+| --- | --- |
+| `AutoauthEngine.SINGLETON` | Use the shared engine with `AutoauthConfiguration.SINGLETON` and `OwnershipRetrievers.SINGLETON`. |
+| `AutoauthConfiguration.setRoleRetriever(RoleRetriever)` | Supply the application role lookup for RBAC checks. |
+| `new AutoauthConfiguration(OwnershipRetrievers)` | Create a configuration with an application-supplied ownership registry. |
+| `new AutoauthEngine(AutoauthConfiguration)` | Create an engine using the supplied configuration. |
+| `run(ExecutionContext, Class<?>)` | Enforce the authorization declared by the use case. |
+| `ActionConverter.convert(Class<?>)` | Return the action for a valid edge RBAC declaration as an `Optional<Action>`. |
+| `OwnershipRetrievers.register(Class<?>, OwnershipRetriever)`, `setDefaultRetriever(OwnershipRetriever)` | Register ownership lookups by resource type and provide a fallback. |
+| `OwnershipRetrievers.findFor(Class<?>)` | Return the retriever registered for the resource type, or the default if no type or match is available. Return `Optional.empty()` when neither exists. |
+| `OwnershipRetriever.findOwnersFor(String)` | Resolve one resource ID to its owner IDs. Return an empty list when ownership cannot be found. |
+| `@ResourceOwnerId` | Mark input fields that supply owner IDs directly. |
+| `@ResourceId(resourceType = ...)` | Mark a resource ID whose owners are resolved through a retriever. The type may be omitted to use the default. |
+| `RoleRetriever.findForbiddingRole(...)`, `findAllowingRole(...)` | Look up explicit decisions in the actor's assigned roles for an action and owner. |
+
+Insufficient permission produces `NotAuthorizedMappedException`. Missing authorization context, missing identifiers, malformed declarations, or missing retrievers produce `InternalMappedException`. An ownership lookup that returns no owners produces `NotFoundMappedException`.
+
+##### Check scopes
+
+The expression supports `!`, `&&`, `||`, and parentheses one level deep. Negation binds first, then AND, then OR. Scope names match case-sensitively. The engine caches the compiled expression by use-case class and evaluates it against the current actor's scopes.
+
+```java
+import com.cae.clean_autofeatures.autoauth.AutoauthEngine;
+import com.cae.clean_execution_context.Actor;
+import com.cae.clean_execution_context.ExecutionContext;
+import com.cae.clean_ontology.UseCase;
+import java.util.List;
+
+@UseCase(boundary = UseCase.Boundary.INTERNAL, authorization = UseCase.Authorization.SCOPES,
+        requirement = "(documents.read || workspace.admin) && !suspended",
+        operationType = UseCase.OperationType.READ)
+class ViewDocument {
+    String execute(String title) {
+        return title;
+    }
+}
+
+void main() {
+    Actor authenticatedActor = new Actor() {
+        public String getId() {
+            return "reader-42";
+        }
+
+        public List<String> getScopes() {
+            return List.of("documents.read");
+        }
+    };
+    var context = ExecutionContext.of("request-42", authenticatedActor);
+    String title = "Architecture notes";
+    var flow = context.startInnerFlowAsLocal("view-document", title);
+    try {
+        AutoauthEngine.SINGLETON.run(context, ViewDocument.class);
+        flow.complete(new ViewDocument().execute(title));
+    } catch (RuntimeException failure) {
+        flow.complete(failure);
+        throw failure;
+    }
+}
+```
+
+##### Check roles and ownership
+
+To use the shared engine for RBAC, supply the role lookup with `AutoauthConfiguration.SINGLETON.setRoleRetriever(...)` and register any ownership lookups on `OwnershipRetrievers.SINGLETON`.
+
+Autoauth uses direct owner IDs when the input supplies them. Otherwise, it resolves one resource ID through the retriever registered for the resource type, or through the default. Identifier fields accept a string, UUID, integer, or long. Direct owner fields can also contain a collection of those values.
+
+A matching role that explicitly forbids the action denies the request. Once every candidate owner has been checked for a denial, one matching allowing role is enough. The role retriever uses the action ID and its affected owner types to look up the actor's assigned roles.
+
+```java
+import com.cae.clean_autofeatures.autoauth.AutoauthConfiguration;
+import com.cae.clean_autofeatures.autoauth.AutoauthEngine;
+import com.cae.clean_autofeatures.autoauth.annotations.ResourceId;
+import com.cae.clean_autofeatures.autoauth.retrievers.OwnershipRetriever;
+import com.cae.clean_autofeatures.autoauth.retrievers.OwnershipRetrievers;
+import com.cae.clean_autofeatures.autoauth.retrievers.RoleRetriever;
+import com.cae.clean_execution_context.ExecutionContext;
+import com.cae.clean_ontology.BusinessEntity;
+import com.cae.clean_ontology.UseCase;
+
+@BusinessEntity
+record EnrollmentInvitation(String id) {
+}
+
+@BusinessEntity(roles = {BusinessEntity.Role.ACTOR, BusinessEntity.Role.OWNER})
+record User(String id) {
+}
+
+record AcceptInvitationInput(@ResourceId(resourceType = EnrollmentInvitation.class) String invitationId) {
+}
+
+@UseCase(boundary = UseCase.Boundary.EDGE, authorization = UseCase.Authorization.RBAC,
+        requirement = "enrollment-invitations.accept", affectedOwnerTypes = User.class,
+        operationType = UseCase.OperationType.MANIPULATION)
+class AcceptEnrollmentInvitation {
+    private final EnrollmentUpdates enrollments;
+
+    AcceptEnrollmentInvitation(EnrollmentUpdates enrollments) {
+        this.enrollments = enrollments;
+    }
+
+    void execute(AcceptInvitationInput input) {
+        this.enrollments.acceptInvitation(input.invitationId());
+    }
+}
+
+interface EnrollmentUpdates {
+    void acceptInvitation(String invitationId);
+}
+
+class EnrollmentAuthorization {
+    private final AutoauthEngine autoauth;
+
+    EnrollmentAuthorization(RoleRetriever assignedRoles, OwnershipRetriever invitationOwners) {
+        var ownership = new OwnershipRetrievers().register(EnrollmentInvitation.class, invitationOwners);
+        var configuration = new AutoauthConfiguration(ownership).setRoleRetriever(assignedRoles);
+        this.autoauth = new AutoauthEngine(configuration);
+    }
+
+    void authorizeAcceptance(ExecutionContext context) {
+        this.autoauth.run(context, AcceptEnrollmentInvitation.class);
+    }
+}
+```
+
+An invitation can belong to both a company and a user. The acceptance action declares `User` as its affected owner type, so the role retriever looks for an assigned role in the invited user's ownership boundary.
+
+##### Build and look up a role
+
+An `Action` identifies one operation, such as accepting an invitation. A `Statement` gives one decision for its list of actions. `setAllows(true)` grants those actions and `setAllows(false)` explicitly denies them. A `Policy` groups statements. A `Role` attaches a policy to an owner ID, and the application assigns that role to an actor.
+
+Create the acceptance action with `ActionConverter.convert(AcceptEnrollmentInvitation.class).orElseThrow()`. The helper below builds a role for the invited user. In your `RoleRetriever`, use `actor.getId()` and `action.getAffectedOwnerTypes()` to load the actor's assigned roles for the relevant owner types. Call `findDecision(..., false)` from `findForbiddingRole` and `findDecision(..., true)` from `findAllowingRole`.
+
+```java
+import com.cae.clean_autofeatures.autoauth.models.Action;
+import com.cae.clean_autofeatures.autoauth.models.Policy;
+import com.cae.clean_autofeatures.autoauth.models.Role;
+import com.cae.clean_autofeatures.autoauth.models.Statement;
+import java.util.List;
+import java.util.Optional;
+
+class InvitationRoles {
+    static Role createAcceptanceRole(Action acceptance, String invitedUserId) {
+        var statement = new Statement();
+        statement.setAllows(true);
+        statement.setActions(List.of(acceptance));
+
+        var policy = new Policy();
+        policy.setStatements(List.of(statement));
+
+        var role = new Role();
+        role.setOwnerId(invitedUserId);
+        role.setPolicy(policy);
+        return role;
+    }
+
+    static Optional<Role> findDecision(
+        List<Role> assignedRoles,
+        Action requestedAction,
+        String ownerId,
+        boolean allows) {
+        return assignedRoles.stream()
+                .filter(role -> ownerId.equals(role.getOwnerId()))
+                .filter(role -> role.getPolicy().getStatements().stream()
+                        .filter(statement -> statement.isAllows() == allows)
+                        .flatMap(statement -> statement.getActions().stream())
+                        .anyMatch(action -> requestedAction.getId().equals(action.getId())))
+                .findFirst();
+    }
+}
+```
 
 <br>
 

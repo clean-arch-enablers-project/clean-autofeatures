@@ -218,7 +218,10 @@ class AutonotifyEngineTest {
     }
 
     private static final class TimedStep extends StepUnit {
-        private TimedStep(String id, long latencyMillis, Exception exception) {
+        private TimedStep(
+            String id,
+            long latencyMillis,
+            Exception exception) {
             this.setIdAndStartTracking(id, Direction.OUTBOUND);
             this.complete(exception);
             this.startTime = Instant.EPOCH;
