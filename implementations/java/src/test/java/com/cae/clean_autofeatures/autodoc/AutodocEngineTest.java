@@ -8,6 +8,7 @@ import com.cae.clean_autofeatures.autodoc.Documentation.OutboundDependencyDocume
 import com.cae.clean_autofeatures.autodoc.Documentation.ParameterDocumentation;
 import com.cae.clean_autofeatures.autodoc.Documentation.PortDocumentation;
 import com.cae.clean_autofeatures.autodoc.Documentation.UseCaseDocumentation;
+import com.cae.clean_autofeatures.autodoc.annotations.AutodocNote;
 import com.cae.clean_mapped_exceptions.specifics.InternalMappedException;
 import com.cae.clean_ontology.BusinessEntity;
 import com.cae.clean_ontology.InboundDependency;
@@ -36,6 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -65,6 +67,7 @@ class AutodocEngineTest {
         var workspace = assertInstanceOf(BusinessEntityDocumentation.class, catalog.get(Workspace.class.getName()));
         assertEquals(OntologyRole.BUSINESS_ENTITY, workspace.role());
         assertEquals(Workspace.class.getCanonicalName(), workspace.component().qualifiedName());
+        assertNull(workspace.component().note());
         assertEquals(List.of(BusinessEntity.Role.OWNER, BusinessEntity.Role.RESOURCE), workspace.businessRoles());
         assertEquals(List.of("Workspace"), workspace.canonicalNames());
         assertThrows(UnsupportedOperationException.class, workspace.businessRoles()::clear);
@@ -135,22 +138,38 @@ class AutodocEngineTest {
 
             assertEquals("example.DocumentStore", component.qualifiedName());
             assertEquals(List.of(
-                    new FieldDocumentation("INDEX", "java.util.List<java.lang.String>", "private static final"),
-                    new FieldDocumentation("size", "int", "private")), component.fields());
+                    new FieldDocumentation("INDEX", "java.util.List<java.lang.String>", "private static final", null),
+                    new FieldDocumentation("size", "int", "private", null)), component.fields());
             assertEquals(List.of(
                     new MethodDocumentation("find", "java.util.List<java.lang.String>", "private static", List.of(
-                            new ParameterDocumentation(preserveNames ? "ids" : "arg0", "java.util.List<java.lang.String>", preserveNames),
-                            new ParameterDocumentation(preserveNames ? "tags" : "arg1", "java.lang.String[]", preserveNames)),
-                            true, List.of("java.io.IOException")),
+                            new ParameterDocumentation(preserveNames ? "ids" : "arg0",
+                                    "java.util.List<java.lang.String>", preserveNames, null),
+                            new ParameterDocumentation(preserveNames ? "tags" : "arg1",
+                                    "java.lang.String[]", preserveNames, null)),
+                            true, List.of("java.io.IOException"), null),
                     new MethodDocumentation("find", "java.util.List<java.lang.String>", "public", List.of(
-                            new ParameterDocumentation(preserveNames ? "limit" : "arg0", "int", preserveNames)),
-                            false, List.of()),
-                    new MethodDocumentation("get", "java.lang.String", "public", List.of(), false, List.of())),
+                            new ParameterDocumentation(preserveNames ? "limit" : "arg0", "int", preserveNames, null)),
+                            false, List.of(), null),
+                    new MethodDocumentation("get", "java.lang.String", "public", List.of(), false, List.of(), null)),
                     component.methods());
             assertThrows(UnsupportedOperationException.class, component.fields()::clear);
             assertThrows(UnsupportedOperationException.class, component.methods()::clear);
             assertThrows(UnsupportedOperationException.class, component.methods().getFirst().parameters()::clear);
         }
+    }
+
+    @Test
+    void catalogsDeveloperNotesOnTypesFieldsMethodsAndParameters(@TempDir Path output) throws IOException {
+        writeClassFiles(output, RenameDocument.class);
+
+        var catalog = AutodocEngine.SINGLETON.scan(List.of(output), LOADER);
+        var component = catalog.get(RenameDocument.class.getName()).component();
+
+        assertEquals("Renaming preserves the document identifier.", component.note());
+        assertEquals("The title shown to workspace members.", component.fields().getFirst().note());
+        var method = component.methods().getFirst();
+        assertEquals("A rename changes the display title.", method.note());
+        assertEquals("This title has already been validated.", method.parameters().getFirst().note());
     }
 
     @Test
@@ -172,7 +191,7 @@ class AutodocEngineTest {
         var component = catalog.get(Workspace.class.getName()).component();
 
         assertEquals(Workspace.class.getName(), component.qualifiedName());
-        assertEquals(List.of(new FieldDocumentation("id", "java.lang.String", "private final")), component.fields());
+        assertEquals(List.of(new FieldDocumentation("id", "java.lang.String", "private final", null)), component.fields());
     }
 
     @Test
@@ -257,7 +276,16 @@ class AutodocEngineTest {
     @UseCase(boundary = UseCase.Boundary.EDGE, authorization = UseCase.Authorization.RBAC,
             requirement = "documents.rename", operationType = UseCase.OperationType.MANIPULATION,
             affectedOwnerTypes = Workspace.class)
-    private static class RenameDocument {}
+    @AutodocNote("Renaming preserves the document identifier.")
+    private static class RenameDocument {
+        @AutodocNote("The title shown to workspace members.")
+        private String title;
+
+        @AutodocNote("A rename changes the display title.")
+        void execute(@AutodocNote("This title has already been validated.") String newTitle) {
+            this.title = newTitle;
+        }
+    }
 
     @Port(necessityType = Port.NecessityType.PERSISTENCE_LAYER)
     private interface DocumentStore {}
@@ -279,5 +307,6 @@ class AutodocEngineTest {
     @BusinessEntity
     private record ExternalEntity(String id) {}
 
+    @AutodocNote("Helps with formatting.")
     private static class Helper {}
 }

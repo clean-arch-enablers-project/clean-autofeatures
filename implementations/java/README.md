@@ -20,7 +20,7 @@ Add this dependency to the `<dependencies>` section of your application's `pom.x
 <dependency>
     <groupId>com.clean-arch-enablers</groupId>
     <artifactId>clean-autofeatures</artifactId>
-    <version>1.0.0-RC1</version>
+    <version>1.0.0-RC2</version>
 </dependency>
 ```
 
@@ -640,6 +640,24 @@ The immutable `Map<String, Documentation>` is keyed by binary class name, such a
 Every entry exposes `component()` with the fully qualified Java name and the fields and methods declared by that type, including private and static members. Fields include their types and modifiers. Methods include their return types, modifiers, ordered parameters, and declared exceptions. The scanner skips synthetic members, such as compiler-generated bridge methods.
 
 Compile the inspected application with `-parameters` to preserve declared method parameter names. When the class file lacks a parameter name, Autodoc uses a positional name such as `arg0` and sets `namePresent()` to `false`.
+
+Add `@AutodocNote` to a cataloged type or to one of its fields, methods, or parameters to explain details a reader cannot infer from the signature. Read that text with `note()` on the corresponding documentation record. Elements without the annotation return `null`.
+
+```java
+import com.cae.clean_autofeatures.autodoc.annotations.AutodocNote;
+import com.cae.clean_ontology.BusinessEntity;
+
+@BusinessEntity(canonicalNames = "Workspace")
+@AutodocNote("An archived workspace retains its identifier.")
+final class Workspace {
+    @AutodocNote("Stable across workspace renames.")
+    private final String id;
+
+    Workspace(String id) {
+        this.id = id;
+    }
+}
+```
 
 | Documentation type | What it describes |
 | --- | --- |
