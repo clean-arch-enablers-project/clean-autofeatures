@@ -154,6 +154,28 @@ class AutodocEngineTest {
     }
 
     @Test
+    void skipsCapturedFieldsAndUsesTheBinaryNameForLocalTypes(@TempDir Path output) throws IOException {
+        var ownerId = output.getFileName().toString();
+
+        @BusinessEntity
+        class Workspace {
+            private final String id = "workspace-1";
+
+            String ownerId() {
+                return ownerId;
+            }
+        }
+
+        writeClassFiles(output, Workspace.class);
+
+        var catalog = AutodocEngine.SINGLETON.scan(List.of(output), LOADER);
+        var component = catalog.get(Workspace.class.getName()).component();
+
+        assertEquals(Workspace.class.getName(), component.qualifiedName());
+        assertEquals(List.of(new FieldDocumentation("id", "java.lang.String", "private final")), component.fields());
+    }
+
+    @Test
     void reportsATypeThatDeclaresConflictingTopLevelRoles(@TempDir Path output) throws IOException {
         writeClassFiles(output, ConflictingType.class);
 
