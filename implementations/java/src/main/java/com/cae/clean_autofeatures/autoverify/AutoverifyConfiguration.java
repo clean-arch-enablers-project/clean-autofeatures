@@ -27,6 +27,13 @@ public final class AutoverifyConfiguration {
         }
     }
 
+    /** {@return the annotation types supported by the built-in verifiers, in verification order} */
+    public static List<Class<? extends Annotation>> builtInConstraintTypes() {
+        return BuiltInVerifierRepository.registrations().stream()
+                .<Class<? extends Annotation>>map(Registration::annotationType)
+                .toList();
+    }
+
     /**
      * Sets when Autoverify reports verification failures.
      * @param verificationMode the mode for subsequent runs
