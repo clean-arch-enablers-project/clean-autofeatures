@@ -8,7 +8,7 @@
 
 Use Clean Autofeatures on Java 25 to validate workflow inputs, apply declared retries and caching, and report completed work through logs, metrics, and notifications. The [concept guide](../../concept/README.md#four-participation-phases) describes when each autofeature participates.
 
-Maven brings in Clean Execution Context, Clean Initializers, Clean Trier, and Clean Ontology automatically with this artifact. Clean Mapped Exceptions is also available transitively.
+Maven brings in Clean Execution Context, Clean Initializers, Clean Trier, and Clean Ontology automatically with this artifact. It also brings in Clean Mapped Exceptions and Gson, which handles Autodoc JSON.
 
 <br>
 
@@ -20,7 +20,7 @@ Add this dependency to the `<dependencies>` section of your application's `pom.x
 <dependency>
     <groupId>com.clean-arch-enablers</groupId>
     <artifactId>clean-autofeatures</artifactId>
-    <version>1.0.0-RC3</version>
+    <version>1.0.0-RC4</version>
 </dependency>
 ```
 
@@ -672,15 +672,25 @@ final class Workspace {
 | `PortDocumentation` | The port's dependency necessity. |
 | `InboundDependencyDocumentation`, `OutboundDependencyDocumentation` | The component's declared direction at the application boundary. |
 
+Use `AutodocCatalog.write(path, catalog)` to save a UTF-8 JSON file in an existing directory. Each entry includes its ontology role and keeps its binary class name as the JSON key. Use `AutodocCatalog.read(path)` to reopen the file as an immutable catalog. A reader needs the Clean Autofeatures artifact and the catalog file.
+
 ```java
+import com.cae.clean_autofeatures.autodoc.AutodocCatalog;
 import com.cae.clean_autofeatures.autodoc.AutodocEngine;
 import com.cae.clean_autofeatures.autodoc.Documentation.UseCaseDocumentation;
 import java.nio.file.Path;
 import java.util.List;
 
 class ApplicationCatalog {
-    static void printUseCases(Path classesDirectory, ClassLoader applicationLoader) {
-        var catalog = AutodocEngine.SINGLETON.scan(List.of(classesDirectory), applicationLoader);
+    static void generate(
+        Path classesDirectory,
+        ClassLoader applicationLoader,
+        Path catalogFile) {
+        AutodocCatalog.write(catalogFile, AutodocEngine.SINGLETON.scan(List.of(classesDirectory), applicationLoader));
+    }
+
+    static void printUseCases(Path catalogFile) {
+        var catalog = AutodocCatalog.read(catalogFile);
         catalog.values().forEach(documentation -> {
             if (documentation instanceof UseCaseDocumentation useCase) {
                 var component = useCase.component();

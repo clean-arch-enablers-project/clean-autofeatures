@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>com.clean-arch-enablers</groupId>
     <artifactId>clean-autofeatures</artifactId>
-    <version>1.0.0-RC3</version>
+    <version>1.0.0-RC4</version>
     <name>Clean Autofeatures</name>
     <description>Java implementation of the Clean Autofeatures concept</description>
     <url>https://github.com/clean-arch-enablers-project/clean-autofeatures</url>
@@ -55,6 +55,11 @@
             <groupId>com.clean-arch-enablers</groupId>
             <artifactId>clean-ontology</artifactId>
             <version>1.0.0-RC3</version>
+        </dependency>
+        <dependency>
+            <groupId>com.google.code.gson</groupId>
+            <artifactId>gson</artifactId>
+            <version>2.15.0</version>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
