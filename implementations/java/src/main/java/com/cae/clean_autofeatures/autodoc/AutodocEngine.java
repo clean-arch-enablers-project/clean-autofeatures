@@ -10,6 +10,7 @@ import com.cae.clean_autofeatures.autodoc.Documentation.OutboundDependencyDocume
 import com.cae.clean_autofeatures.autodoc.Documentation.ParameterDocumentation;
 import com.cae.clean_autofeatures.autodoc.Documentation.PortDocumentation;
 import com.cae.clean_autofeatures.autodoc.Documentation.UseCaseDocumentation;
+import com.cae.clean_autofeatures.autodoc.annotations.AutodocNote;
 import com.cae.clean_mapped_exceptions.specifics.InternalMappedException;
 import com.cae.clean_ontology.BusinessEntities;
 import com.cae.clean_ontology.BusinessEntity;
@@ -21,6 +22,7 @@ import com.cae.clean_ontology.UseCase;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -167,7 +169,7 @@ public class AutodocEngine implements DuringDeliveryAutofeature {
 
     private static ComponentDocumentation describeComponent(Class<?> type) {
         var qualifiedName = Objects.requireNonNullElse(type.getCanonicalName(), type.getName());
-        return new ComponentDocumentation(qualifiedName, describeFields(type), describeMethods(type));
+        return new ComponentDocumentation(qualifiedName, describeFields(type), describeMethods(type), readNote(type));
     }
 
     private static List<FieldDocumentation> describeFields(Class<?> type) {
@@ -180,7 +182,8 @@ public class AutodocEngine implements DuringDeliveryAutofeature {
 
     private static FieldDocumentation describeField(Field field) {
         return new FieldDocumentation(
-                field.getName(), field.getGenericType().getTypeName(), Modifier.toString(field.getModifiers()));
+                field.getName(), field.getGenericType().getTypeName(), Modifier.toString(field.getModifiers()),
+                readNote(field));
     }
 
     private static List<MethodDocumentation> describeMethods(Class<?> type) {
@@ -197,11 +200,18 @@ public class AutodocEngine implements DuringDeliveryAutofeature {
         var exceptionTypes = Arrays.stream(method.getGenericExceptionTypes()).map(Type::getTypeName).toList();
         return new MethodDocumentation(
                 method.getName(), method.getGenericReturnType().getTypeName(), modifiers,
-                parameters, method.isVarArgs(), exceptionTypes);
+                parameters, method.isVarArgs(), exceptionTypes, readNote(method));
     }
 
     private static ParameterDocumentation describeParameter(Parameter parameter) {
         return new ParameterDocumentation(
-                parameter.getName(), parameter.getParameterizedType().getTypeName(), parameter.isNamePresent());
+                parameter.getName(), parameter.getParameterizedType().getTypeName(), parameter.isNamePresent(),
+                readNote(parameter));
+    }
+
+    private static String readNote(AnnotatedElement element) {
+        return Optional.ofNullable(element.getDeclaredAnnotation(AutodocNote.class))
+                .map(AutodocNote::value)
+                .orElse(null);
     }
 }

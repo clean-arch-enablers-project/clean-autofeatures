@@ -21,11 +21,13 @@ public sealed interface Documentation {
      * @param qualifiedName the canonical Java name, or the binary name if the type has no canonical name
      * @param fields the declared fields, including private and static fields
      * @param methods the declared methods, including private and static methods
+     * @param note the developer note, or {@code null} when absent
      */
     record ComponentDocumentation(
         String qualifiedName,
         List<FieldDocumentation> fields,
-        List<MethodDocumentation> methods) {
+        List<MethodDocumentation> methods,
+        String note) {
 
         /** Creates documentation with immutable member lists. */
         public ComponentDocumentation {
@@ -39,8 +41,13 @@ public sealed interface Documentation {
      * @param name the field name
      * @param type the Java type name, including generic arguments when present
      * @param modifiers the Java modifiers, or an empty string if there are none
+     * @param note the developer note, or {@code null} when absent
      */
-    record FieldDocumentation(String name, String type, String modifiers) {}
+    record FieldDocumentation(
+        String name,
+        String type,
+        String modifiers,
+        String note) {}
 
     /**
      * Documents one declared method signature.
@@ -50,6 +57,7 @@ public sealed interface Documentation {
      * @param parameters the parameters in declaration order
      * @param varArgs whether the last parameter accepts a variable number of arguments
      * @param exceptionTypes the Java type names declared in the throws clause
+     * @param note the developer note, or {@code null} when absent
      */
     record MethodDocumentation(
         String name,
@@ -57,7 +65,8 @@ public sealed interface Documentation {
         String modifiers,
         List<ParameterDocumentation> parameters,
         boolean varArgs,
-        List<String> exceptionTypes) {
+        List<String> exceptionTypes,
+        String note) {
 
         /** Creates documentation with immutable parameter and exception lists. */
         public MethodDocumentation {
@@ -71,8 +80,13 @@ public sealed interface Documentation {
      * @param name the declared name when available, or a positional name such as {@code arg0}
      * @param type the Java type name, including generic arguments when present
      * @param namePresent whether the compiled class preserves the declared name
+     * @param note the developer note, or {@code null} when absent
      */
-    record ParameterDocumentation(String name, String type, boolean namePresent) {}
+    record ParameterDocumentation(
+        String name,
+        String type,
+        boolean namePresent,
+        String note) {}
 
     /**
      * Documents a business entity.
