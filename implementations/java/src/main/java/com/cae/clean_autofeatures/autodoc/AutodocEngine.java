@@ -3,14 +3,10 @@ package com.cae.clean_autofeatures.autodoc;
 import com.cae.clean_autofeatures.DuringDeliveryAutofeature;
 import com.cae.clean_autofeatures.autodoc.Documentation.BusinessEntityDocumentation;
 import com.cae.clean_autofeatures.autodoc.Documentation.ComponentDocumentation;
-import com.cae.clean_autofeatures.autodoc.Documentation.FieldDocumentation;
 import com.cae.clean_autofeatures.autodoc.Documentation.InboundDependencyDocumentation;
-import com.cae.clean_autofeatures.autodoc.Documentation.MethodDocumentation;
 import com.cae.clean_autofeatures.autodoc.Documentation.OutboundDependencyDocumentation;
-import com.cae.clean_autofeatures.autodoc.Documentation.ParameterDocumentation;
 import com.cae.clean_autofeatures.autodoc.Documentation.PortDocumentation;
 import com.cae.clean_autofeatures.autodoc.Documentation.UseCaseDocumentation;
-import com.cae.clean_autofeatures.autodoc.annotations.AutodocNote;
 import com.cae.clean_mapped_exceptions.specifics.InternalMappedException;
 import com.cae.clean_ontology.BusinessEntities;
 import com.cae.clean_ontology.BusinessEntity;
@@ -22,20 +18,12 @@ import com.cae.clean_ontology.UseCase;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.lang.reflect.AnnotatedElement;
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
-import java.lang.reflect.Parameter;
-import java.lang.reflect.Type;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
@@ -142,7 +130,7 @@ public class AutodocEngine implements DuringDeliveryAutofeature {
     }
 
     private static Documentation describe(Class<?> type, OntologyRole role) {
-        var component = describeComponent(type);
+        var component = JavaComponentInspector.describe(type, role);
         return switch (role) {
             case BUSINESS_ENTITY -> describeBusinessEntity(type, component);
             case USE_CASE -> describeUseCase(type.getDeclaredAnnotation(UseCase.class), component);
@@ -165,53 +153,5 @@ public class AutodocEngine implements DuringDeliveryAutofeature {
                 useCase.requirement(),
                 useCase.operationType(),
                 Arrays.stream(useCase.affectedOwnerTypes()).map(Class::getName).toList());
-    }
-
-    private static ComponentDocumentation describeComponent(Class<?> type) {
-        var qualifiedName = Objects.requireNonNullElse(type.getCanonicalName(), type.getName());
-        return new ComponentDocumentation(qualifiedName, describeFields(type), describeMethods(type), readNote(type));
-    }
-
-    private static List<FieldDocumentation> describeFields(Class<?> type) {
-        return Arrays.stream(type.getDeclaredFields())
-                .filter(field -> !field.isSynthetic())
-                .sorted(Comparator.comparing(Field::getName))
-                .map(AutodocEngine::describeField)
-                .toList();
-    }
-
-    private static FieldDocumentation describeField(Field field) {
-        return new FieldDocumentation(
-                field.getName(), field.getGenericType().getTypeName(), Modifier.toString(field.getModifiers()),
-                readNote(field));
-    }
-
-    private static List<MethodDocumentation> describeMethods(Class<?> type) {
-        return Arrays.stream(type.getDeclaredMethods())
-                .filter(method -> !method.isSynthetic())
-                .sorted(Comparator.comparing(Method::getName).thenComparing(Method::toGenericString))
-                .map(AutodocEngine::describeMethod)
-                .toList();
-    }
-
-    private static MethodDocumentation describeMethod(Method method) {
-        var modifiers = Modifier.toString(method.getModifiers() & Modifier.methodModifiers());
-        var parameters = Arrays.stream(method.getParameters()).map(AutodocEngine::describeParameter).toList();
-        var exceptionTypes = Arrays.stream(method.getGenericExceptionTypes()).map(Type::getTypeName).toList();
-        return new MethodDocumentation(
-                method.getName(), method.getGenericReturnType().getTypeName(), modifiers,
-                parameters, method.isVarArgs(), exceptionTypes, readNote(method));
-    }
-
-    private static ParameterDocumentation describeParameter(Parameter parameter) {
-        return new ParameterDocumentation(
-                parameter.getName(), parameter.getParameterizedType().getTypeName(), parameter.isNamePresent(),
-                readNote(parameter));
-    }
-
-    private static String readNote(AnnotatedElement element) {
-        return Optional.ofNullable(element.getDeclaredAnnotation(AutodocNote.class))
-                .map(AutodocNote::value)
-                .orElse(null);
     }
 }

@@ -20,7 +20,7 @@ Add this dependency to the `<dependencies>` section of your application's `pom.x
 <dependency>
     <groupId>com.clean-arch-enablers</groupId>
     <artifactId>clean-autofeatures</artifactId>
-    <version>1.0.0-RC2</version>
+    <version>1.0.0-RC3</version>
 </dependency>
 ```
 
@@ -384,7 +384,7 @@ void main() throws NoSuchMethodException {
 | Java API | Purpose |
 | --- | --- |
 | `@Autocache` | Declare the result lifetime, capacity, eviction strategy, and cleanup intervals. |
-| `@AutocacheKey` | Mark a string field, record component, or zero-argument method returning a string. |
+| `@AutocacheKey` | Mark a string parameter, a string field or record component, or a zero-argument method returning a string. An execution integration can supply an annotated argument as the unit input. |
 | `AutocacheKeyExtractor.extract(Object)` | Use a string input as the key or extract the annotated key from the input's concrete type. An annotated field takes precedence over a method. A missing, null, or invalid key produces an `InternalMappedException`. |
 | `AutocacheEngine.SINGLETON.get(Unit, Cache<V>)` | Look up the current flow or step's key. Return an empty result on a cache miss. |
 | `AutocacheEngine.SINGLETON.put(Unit, Cache<V>, V)` | Store the result under the same key and annotate the write outcome. The cache skips storage for a null result. |
@@ -637,9 +637,15 @@ The writer receives one notification for `reserve-stock`.
 
 The immutable `Map<String, Documentation>` is keyed by binary class name, such as `com.example.RenameDocument`. Each top-level role has its own documentation type. A type with conflicting top-level annotations causes an `InternalMappedException`.
 
-Every entry exposes `component()` with the fully qualified Java name and the fields and methods declared by that type, including private and static members. Fields include their types and modifiers. Methods include their return types, modifiers, ordered parameters, and declared exceptions. The scanner skips synthetic members, such as compiler-generated bridge methods.
+Every entry exposes `component()` with the fully qualified Java name and declared fields. Use case and port entries list every public method available on the type, including inherited methods from application classes and interfaces. Other entries list the methods declared by their type. Fields include their types and modifiers. Methods include their return types, modifiers, ordered parameters, and declared exceptions. The scanner skips synthetic members, such as compiler-generated bridge methods.
+
+Field and method modifiers are listed separately, for example `["private", "final"]`. Members without any modifiers have an empty list.
 
 Compile the inspected application with `-parameters` to preserve declared method parameter names. When the class file lacks a parameter name, Autodoc uses a positional name such as `arg0` and sets `namePresent()` to `false`.
+
+For a method's input models, read `parameters().get(index).models()`. For its output models, read `returnModels()`. These lists describe structured Java types in the signature, including array elements and generic arguments. Each model lists its instance fields and the fully qualified names of any built-in [Autoverify constraints](../../concept/README.md#autoverify) declared on them. Autodoc follows fields marked with `@Valid` to include nested validation models.
+
+Read `cache()` on the component or method to see its declared [Autocache settings](../../concept/README.md#autocache), including the lifetime, capacity, eviction strategy, and cleanup intervals. When a parameter of a public use case or port method declares `@AutocacheKey`, its documentation contains `cacheKey: true`.
 
 Add `@AutodocNote` to a cataloged type or to one of its fields, methods, or parameters to explain details a reader cannot infer from the signature. Read that text with `note()` on the corresponding documentation record. Elements without the annotation return `null`.
 
