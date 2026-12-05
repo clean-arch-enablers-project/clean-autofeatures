@@ -68,6 +68,12 @@ class AutodocEngineTest {
         Files.write(output.resolve("package-info.class"), new byte[0]);
 
         var catalog = AutodocEngine.SINGLETON.scan(List.of(output), LOADER);
+        var catalogFile = output.resolve("autodoc.json");
+        AutodocCatalog.write(catalogFile, catalog);
+        var restored = AutodocCatalog.read(catalogFile);
+        assertEquals(catalog, restored);
+        assertEquals(List.copyOf(catalog.keySet()), List.copyOf(restored.keySet()));
+        assertThrows(UnsupportedOperationException.class, restored::clear);
 
         assertEquals(List.of(CatalogPublisher.class.getName(), DocumentStore.class.getName(), RenameDocument.class.getName(),
                 WebhookRelay.class.getName(), Workspace.class.getName()), List.copyOf(catalog.keySet()));
@@ -193,6 +199,9 @@ class AutodocEngineTest {
         writeClassFiles(output, LoadDocument.class);
 
         var catalog = AutodocEngine.SINGLETON.scan(List.of(output), LOADER);
+        var catalogFile = output.resolve("autodoc.json");
+        AutodocCatalog.write(catalogFile, catalog);
+        assertEquals(catalog, AutodocCatalog.read(catalogFile));
         var component = catalog.get(LoadDocument.class.getName()).component();
         var methods = component.methods();
         assertEquals(List.of("batch", "execute", "inspect", "load"),
