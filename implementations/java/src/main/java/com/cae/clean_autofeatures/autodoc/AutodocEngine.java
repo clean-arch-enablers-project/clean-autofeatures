@@ -1,6 +1,7 @@
 package com.cae.clean_autofeatures.autodoc;
 
 import com.cae.clean_autofeatures.DuringDeliveryAutofeature;
+import com.cae.clean_autofeatures.autodoc.AutodocCatalog.Entry;
 import com.cae.clean_autofeatures.autodoc.Documentation.BusinessEntityDocumentation;
 import com.cae.clean_autofeatures.autodoc.Documentation.ComponentDocumentation;
 import com.cae.clean_autofeatures.autodoc.Documentation.InboundDependencyDocumentation;
@@ -21,12 +22,9 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.jar.JarFile;
 import java.util.zip.ZipFile;
@@ -43,24 +41,25 @@ public class AutodocEngine implements DuringDeliveryAutofeature {
     public AutodocEngine() {}
 
     /**
-     * Inspects ontology declarations and Java member signatures without initializing the selected classes.
+     * Inspects classes without initializing them, writes each entry to the catalog, and opens the finished file.
      * @param outputs compiled class directories or JARs to include in the catalog
      * @param classLoader the loader that can resolve those classes and their dependencies
-     * @return an immutable catalog of annotated types, ordered and keyed by binary class name
+     * @param catalogFile the destination JSON Lines file
+     * @return a closeable reader of the generated entries in binary class name order
      * @throws InternalMappedException if an input is missing, an output cannot be read,
-     * a class cannot be inspected, or a type declares conflicting ontology roles
+     * a class cannot be inspected, a type declares conflicting ontology roles, or the catalog cannot be written
      */
-    public Map<String, Documentation> scan(List<Path> outputs, ClassLoader classLoader) {
+    public AutodocCatalog.Reader scan(
+        List<Path> outputs,
+        ClassLoader classLoader,
+        Path catalogFile) {
         var selectedOutputs = Optional.ofNullable(outputs)
                 .orElseThrow(() -> new InternalMappedException("Autodoc requires a list of build outputs"));
         var loader = Optional.ofNullable(classLoader)
                 .orElseThrow(() -> new InternalMappedException("Autodoc requires a class loader"));
-        var classes = discoverClassNames(selectedOutputs);
-        var catalog = new TreeMap<String, Documentation>();
-        for (var className : classes) {
-            inspect(className, loader).ifPresent(entry -> catalog.put(className, entry));
-        }
-        return Collections.unmodifiableMap(catalog);
+        var entries = discoverClassNames(selectedOutputs).stream()
+                .flatMap(name -> inspect(name, loader).stream().map(documentation -> new Entry(name, documentation)));
+        return AutodocCatalog.writeAndOpen(catalogFile, entries);
     }
 
     private static Set<String> discoverClassNames(List<Path> outputs) {

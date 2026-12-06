@@ -633,9 +633,9 @@ The writer receives one notification for `reserve-stock`.
 
 #### Autodoc
 
-`AutodocEngine.SINGLETON.scan(outputs, classLoader)` builds an [ontology catalog](../../concept/README.md#autodoc) from selected class directories and JARs. Supply the outputs that belong to the application and a loader that can resolve their types and dependencies. The scanner inspects classes without initializing them.
+`AutodocEngine.SINGLETON.scan(outputs, classLoader, catalogFile)` builds an [ontology catalog](../../concept/README.md#autodoc) from selected class directories and JARs. Supply the application outputs, a loader that can resolve their types and dependencies, and the destination for the JSON Lines file. The scanner inspects classes without initializing them and writes each entry as it is generated. After publishing the completed file, `scan()` returns a closeable reader.
 
-The immutable `Map<String, Documentation>` is keyed by binary class name, such as `com.example.RenameDocument`. Each top-level role has its own documentation type. A type with conflicting top-level annotations causes an `InternalMappedException`.
+Call `next()` on the reader to load one entry at a time in binary class name order. Each entry contains the binary class name and its role-specific documentation. `next()` returns an empty optional at the end. Use try-with-resources to release the file handle if you stop early. On Windows, close readers before regenerating the same file. A type with conflicting top-level annotations causes an `InternalMappedException` during the scan.
 
 Every entry exposes `component()` with the fully qualified Java name and declared fields. Use case and port entries list every public method available on the type, including inherited methods from application classes and interfaces. Other entries list the methods declared by their type. Fields include their types and modifiers. Methods include their return types, modifiers, ordered parameters, and declared exceptions. The scanner skips synthetic members, such as compiler-generated bridge methods.
 
@@ -672,7 +672,7 @@ final class Workspace {
 | `PortDocumentation` | The port's dependency necessity. |
 | `InboundDependencyDocumentation`, `OutboundDependencyDocumentation` | The component's declared direction at the application boundary. |
 
-Use `AutodocCatalog.write(path, catalog)` to save a UTF-8 JSON file in an existing directory. Each entry includes its ontology role and keeps its binary class name as the JSON key. Use `AutodocCatalog.read(path)` to reopen the file as an immutable catalog. A reader needs the Clean Autofeatures artifact and the catalog file.
+Each line in the UTF-8 catalog is a complete entry with its own `binaryClassName` and `role`. Use `AutodocCatalog.open(path)` to read an existing JSON Lines file one entry at a time. To load the entire catalog into an immutable map, use `AutodocCatalog.read(path)`, which also accepts JSON files from the previous writer. `AutodocCatalog.write(path, catalog)` can save an existing map as JSON Lines.
 
 ```java
 import com.cae.clean_autofeatures.autodoc.AutodocCatalog;
@@ -682,24 +682,31 @@ import java.nio.file.Path;
 import java.util.List;
 
 class ApplicationCatalog {
-    static void generate(
+    static void scanAndPrintUseCases(
         Path classesDirectory,
         ClassLoader applicationLoader,
         Path catalogFile) {
-        AutodocCatalog.write(catalogFile, AutodocEngine.SINGLETON.scan(List.of(classesDirectory), applicationLoader));
+        try (var reader = AutodocEngine.SINGLETON.scan(List.of(classesDirectory), applicationLoader, catalogFile)) {
+            printUseCases(reader);
+        }
     }
 
-    static void printUseCases(Path catalogFile) {
-        var catalog = AutodocCatalog.read(catalogFile);
-        catalog.values().forEach(documentation -> {
-            if (documentation instanceof UseCaseDocumentation useCase) {
+    static void printSavedUseCases(Path catalogFile) {
+        try (var reader = AutodocCatalog.open(catalogFile)) {
+            printUseCases(reader);
+        }
+    }
+
+    private static void printUseCases(AutodocCatalog.Reader reader) {
+        for (var next = reader.next(); next.isPresent(); next = reader.next()) {
+            if (next.orElseThrow().documentation() instanceof UseCaseDocumentation useCase) {
                 var component = useCase.component();
                 System.out.println(component.qualifiedName() + " requires " + useCase.requirement());
                 for (var method : component.methods()) {
                     System.out.println("  " + method.name() + " " + method.parameters());
                 }
             }
-        });
+        }
     }
 }
 ```
