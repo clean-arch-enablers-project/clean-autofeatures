@@ -39,7 +39,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
@@ -67,9 +69,13 @@ class AutodocEngineTest {
         Files.write(output.resolve("module-info.class"), new byte[0]);
         Files.write(output.resolve("package-info.class"), new byte[0]);
 
-        var catalog = AutodocEngine.SINGLETON.scan(List.of(output), LOADER);
-        var catalogFile = output.resolve("autodoc.json");
-        AutodocCatalog.write(catalogFile, catalog);
+        var catalogFile = output.resolve("autodoc.jsonl");
+        Map<String, Documentation> catalog;
+        try (var reader = AutodocEngine.SINGLETON.scan(List.of(output), LOADER, catalogFile)) {
+            assertTrue(Files.isRegularFile(catalogFile));
+            catalog = collectEntries(reader);
+            assertTrue(reader.next().isEmpty());
+        }
         var restored = AutodocCatalog.read(catalogFile);
         assertEquals(catalog, restored);
         assertEquals(List.copyOf(catalog.keySet()), List.copyOf(restored.keySet()));
@@ -79,7 +85,6 @@ class AutodocEngineTest {
                 WebhookRelay.class.getName(), Workspace.class.getName()), List.copyOf(catalog.keySet()));
         assertFalse(relayInitialized);
         assertFalse(catalog.containsKey(ExternalEntity.class.getName()));
-        assertThrows(UnsupportedOperationException.class, catalog::clear);
 
         var workspace = assertInstanceOf(BusinessEntityDocumentation.class, catalog.get(Workspace.class.getName()));
         assertEquals(OntologyRole.BUSINESS_ENTITY, workspace.role());
@@ -153,7 +158,7 @@ class AutodocEngineTest {
         assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, arguments.toArray(String[]::new)));
 
         try (var loader = new URLClassLoader(new URL[]{output.toUri().toURL()}, LOADER)) {
-            var catalog = AutodocEngine.SINGLETON.scan(List.of(output), loader);
+            var catalog = scanCatalog(List.of(output), loader, output.resolve("autodoc.jsonl"));
             var component = catalog.get("example.DocumentStore").component();
 
             assertEquals("example.DocumentStore", component.qualifiedName());
@@ -184,7 +189,7 @@ class AutodocEngineTest {
     void catalogsDeveloperNotesOnTypesFieldsMethodsAndParameters(@TempDir Path output) throws IOException {
         writeClassFiles(output, RenameDocument.class);
 
-        var catalog = AutodocEngine.SINGLETON.scan(List.of(output), LOADER);
+        var catalog = scanCatalog(List.of(output), LOADER, output.resolve("autodoc.jsonl"));
         var component = catalog.get(RenameDocument.class.getName()).component();
 
         assertEquals("Renaming preserves the document identifier.", component.note());
@@ -198,9 +203,8 @@ class AutodocEngineTest {
     void catalogsInputAndOutputModelsAndCacheDeclarations(@TempDir Path output) throws IOException {
         writeClassFiles(output, LoadDocument.class);
 
-        var catalog = AutodocEngine.SINGLETON.scan(List.of(output), LOADER);
-        var catalogFile = output.resolve("autodoc.json");
-        AutodocCatalog.write(catalogFile, catalog);
+        var catalogFile = output.resolve("autodoc.jsonl");
+        var catalog = scanCatalog(List.of(output), LOADER, catalogFile);
         assertEquals(catalog, AutodocCatalog.read(catalogFile));
         var component = catalog.get(LoadDocument.class.getName()).component();
         var methods = component.methods();
@@ -265,7 +269,7 @@ class AutodocEngineTest {
 
         writeClassFiles(output, Workspace.class);
 
-        var catalog = AutodocEngine.SINGLETON.scan(List.of(output), LOADER);
+        var catalog = scanCatalog(List.of(output), LOADER, output.resolve("autodoc.jsonl"));
         var component = catalog.get(Workspace.class.getName()).component();
 
         assertEquals(Workspace.class.getName(), component.qualifiedName());
@@ -274,14 +278,20 @@ class AutodocEngineTest {
     }
 
     @Test
-    void reportsATypeThatDeclaresConflictingTopLevelRoles(@TempDir Path output) throws IOException {
-        writeClassFiles(output, ConflictingType.class);
+    void preservesThePreviousCatalogWhenATypeDeclaresConflictingRoles(@TempDir Path output) throws IOException {
+        writeClassFiles(output, CatalogPublisher.class, ConflictingType.class);
+        var catalogFile = Files.writeString(output.resolve("autodoc.jsonl"), "previous catalog");
 
-        var failure = assertThrows(InternalMappedException.class, () -> AutodocEngine.SINGLETON.scan(List.of(output), LOADER));
+        var failure = assertThrows(InternalMappedException.class,
+                () -> AutodocEngine.SINGLETON.scan(List.of(output), LOADER, catalogFile));
 
         assertEquals("Autodoc found conflicting ontology roles", failure.getBriefPublicMessage());
         assertEquals(ConflictingType.class.getName() + " declares [INBOUND_DEPENDENCY, OUTBOUND_DEPENDENCY]",
                 failure.getDetails().orElseThrow());
+        assertEquals("previous catalog", Files.readString(catalogFile));
+        try (var files = Files.list(output)) {
+            assertFalse(files.anyMatch(file -> file.getFileName().toString().startsWith(".autodoc-")));
+        }
     }
 
     @Test
@@ -297,23 +307,28 @@ class AutodocEngineTest {
             }
         }
 
-        var catalog = AutodocEngine.SINGLETON.scan(List.of(output, jar), LOADER);
+        var catalogFile = directory.resolve("autodoc.jsonl");
+        var catalog = scanCatalog(List.of(output, jar), LOADER, catalogFile);
 
         assertEquals(List.of(DocumentStore.class.getName(), Workspace.class.getName()), List.copyOf(catalog.keySet()));
-        assertEquals(catalog, AutodocEngine.SINGLETON.scan(List.of(jar, output), LOADER));
+        assertEquals(catalog, scanCatalog(List.of(jar, output), LOADER, catalogFile));
     }
 
     @Test
     void reportsMissingScanInputsAndUnreadableOutputs(@TempDir Path directory) {
         var engine = AutodocEngine.SINGLETON;
+        var catalogFile = directory.resolve("autodoc.jsonl");
 
-        assertTrue(engine.scan(List.of(), LOADER).isEmpty());
-        assertThrows(InternalMappedException.class, () -> engine.scan(null, LOADER));
-        assertThrows(InternalMappedException.class, () -> engine.scan(List.of(), null));
-        assertThrows(InternalMappedException.class, () -> engine.scan(Collections.singletonList(null), LOADER));
+        try (var reader = engine.scan(List.of(), LOADER, catalogFile)) {
+            assertTrue(reader.next().isEmpty());
+        }
+        assertThrows(InternalMappedException.class, () -> engine.scan(null, LOADER, catalogFile));
+        assertThrows(InternalMappedException.class, () -> engine.scan(List.of(), null, catalogFile));
+        assertThrows(InternalMappedException.class, () -> engine.scan(List.of(), LOADER, null));
+        assertThrows(InternalMappedException.class, () -> engine.scan(Collections.singletonList(null), LOADER, catalogFile));
 
         var missing = directory.resolve("missing.jar");
-        var failure = assertThrows(InternalMappedException.class, () -> engine.scan(List.of(missing), LOADER));
+        var failure = assertThrows(InternalMappedException.class, () -> engine.scan(List.of(missing), LOADER, catalogFile));
         assertEquals(missing.toString(), failure.getDetails().orElseThrow());
         assertInstanceOf(IOException.class, failure.getCause());
     }
@@ -324,10 +339,43 @@ class AutodocEngineTest {
         Files.write(packageDirectory.resolve("Document.class"), new byte[0]);
 
         var failure = assertThrows(InternalMappedException.class,
-                () -> AutodocEngine.SINGLETON.scan(List.of(output), LOADER));
+                () -> AutodocEngine.SINGLETON.scan(List.of(output), LOADER, output.resolve("autodoc.jsonl")));
 
         assertEquals("missing.Document", failure.getDetails().orElseThrow());
         assertInstanceOf(ClassNotFoundException.class, failure.getCause());
+    }
+
+    @Test
+    void reportsFailedPublicationAndClosesTheStagedReader(@TempDir Path directory) throws IOException {
+        var target = Files.createDirectory(directory.resolve("catalog.jsonl"));
+        var sentinel = Files.writeString(target.resolve("sentinel.txt"), "existing data");
+
+        var failure = assertThrows(InternalMappedException.class,
+                () -> AutodocEngine.SINGLETON.scan(List.of(), LOADER, target));
+
+        assertEquals("Autodoc could not write a catalog", failure.getBriefPublicMessage());
+        assertEquals("existing data", Files.readString(sentinel));
+        try (var files = Files.list(directory)) {
+            assertEquals(List.of(target), files.toList());
+        }
+    }
+
+    private static Map<String, Documentation> scanCatalog(
+        List<Path> outputs,
+        ClassLoader loader,
+        Path catalogFile) {
+        try (var reader = AutodocEngine.SINGLETON.scan(outputs, loader, catalogFile)) {
+            return collectEntries(reader);
+        }
+    }
+
+    private static Map<String, Documentation> collectEntries(AutodocCatalog.Reader reader) {
+        var entries = new LinkedHashMap<String, Documentation>();
+        for (var next = reader.next(); next.isPresent(); next = reader.next()) {
+            var entry = next.orElseThrow();
+            entries.put(entry.binaryClassName(), entry.documentation());
+        }
+        return entries;
     }
 
     private static void writeClassFiles(Path output, Class<?>... types) throws IOException {
