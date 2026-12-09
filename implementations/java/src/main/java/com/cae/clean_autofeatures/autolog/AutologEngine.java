@@ -1,7 +1,6 @@
 package com.cae.clean_autofeatures.autolog;
 
 import com.cae.clean_autofeatures.ExecutionContextBasedAutofeature;
-import com.cae.clean_autofeatures.PostExecutionAutofeature;
 import com.cae.clean_execution_context.ExecutionContext;
 import com.cae.clean_execution_context.InnerFlowUnit;
 import com.cae.clean_execution_context.Unit;
@@ -10,7 +9,7 @@ import com.cae.clean_mapped_exceptions.specifics.InternalMappedException;
 import java.util.*;
 
 /** Logs the completed inner flow and recorded steps from an execution context. */
-public class AutologEngine implements PostExecutionAutofeature, ExecutionContextBasedAutofeature {
+public class AutologEngine implements ExecutionContextBasedAutofeature {
 
     /** The engine that uses the shared Autolog configuration. */
     public static final AutologEngine SINGLETON = new AutologEngine(AutologConfiguration.SINGLETON);
@@ -30,6 +29,11 @@ public class AutologEngine implements PostExecutionAutofeature, ExecutionContext
                         "Autolog needs a valid AutologConfiguration",
                         "It was null"
                 ));
+    }
+
+    @Override
+    public Phase getPhase() {
+        return Phase.POST_EXEC;
     }
 
     /**

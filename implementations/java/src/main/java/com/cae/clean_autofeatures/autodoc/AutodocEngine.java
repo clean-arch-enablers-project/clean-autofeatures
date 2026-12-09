@@ -1,6 +1,5 @@
 package com.cae.clean_autofeatures.autodoc;
 
-import com.cae.clean_autofeatures.DuringDeliveryAutofeature;
 import com.cae.clean_autofeatures.autodoc.AutodocCatalog.Entry;
 import com.cae.clean_autofeatures.autodoc.Documentation.BusinessEntityDocumentation;
 import com.cae.clean_autofeatures.autodoc.Documentation.ComponentDocumentation;
@@ -30,7 +29,7 @@ import java.util.jar.JarFile;
 import java.util.zip.ZipFile;
 
 /** Catalogs the ontology declarations in selected application build outputs. */
-public class AutodocEngine implements DuringDeliveryAutofeature {
+public class AutodocEngine {
 
     /** Shared Autodoc engine. */
     public static final AutodocEngine SINGLETON = new AutodocEngine();

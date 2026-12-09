@@ -32,12 +32,12 @@ A workflow integration owns the execution context and calls the autofeatures sel
 
 | Phase | Java components and responsibilities |
 | --- | --- |
-| Before execution | Run Autoverify and then Autoauth against the started context before running business logic or looking up cached results. `PreExecutionAutofeature` identifies pre-execution components. |
-| During execution | Resolve cache keys from the current flow or step with Autocache. Convert declared retry policies and register them with Trier around the operation. `DuringExecutionAutofeature` identifies during-execution components such as `AutocacheEngine`. |
-| After execution | Complete the flow and its steps, then pass the context to Autolog, Autometrics, or Autonotify as configured. These engines implement `PostExecutionAutofeature`. |
+| Before execution | Run Autoverify (`PRE_EXEC`) against the started context, then call `AutoauthEngine.run(context, useCaseType)` with the class declaring the use case. Perform both checks before running business logic or looking up cached results. |
+| During execution | Resolve cache keys from the current flow or step with Autocache. Convert declared retry policies and register them with Trier around the operation. |
+| After execution | Complete the flow and its steps, then pass the context to Autolog, Autometrics, or Autonotify as configured. These engines report `POST_EXEC`. |
 | During delivery | Run `AutodocEngine` against the selected build outputs to catalog their ontology declarations. |
 
-`ExecutionContextBasedAutofeature.run(ExecutionContext)` is the invocation API for engines that only need the context. Autoauth also takes the class declaring the use case. The shared `SINGLETON` engines use the corresponding shared configurations. To isolate settings or writers, construct a configuration and pass it to the engine.
+Use `ExecutionContextBasedAutofeature.getPhase()` to determine when to call `run(ExecutionContext)` on a context-based engine. The shared `SINGLETON` engines use the corresponding shared configurations. To isolate settings or writers, construct a configuration and pass it to the engine.
 
 The inner flow records one local workflow execution. Start it on the context, for example with `startInnerFlowAsLocal(...)`, before calling the pre-execution engines. Complete it before calling the post-execution engines. A missing inner flow raises `InternalMappedException` in Autoverify, Autolog, Autometrics, and Autonotify, and in Autoauth when it checks a protected use case.
 

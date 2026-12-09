@@ -1,7 +1,6 @@
 package com.cae.clean_autofeatures.autoverify;
 
 import com.cae.clean_autofeatures.ExecutionContextBasedAutofeature;
-import com.cae.clean_autofeatures.PreExecutionAutofeature;
 import com.cae.clean_autofeatures.autoverify.verifiers.InputVerifier;
 import com.cae.clean_execution_context.ExecutionContext;
 import com.cae.clean_execution_context.InnerFlowUnit;
@@ -11,7 +10,7 @@ import com.cae.clean_mapped_exceptions.specifics.InternalMappedException;
 import java.util.Optional;
 
 /** Checks declared input constraints before the workflow executes. */
-public class AutoverifyEngine implements PreExecutionAutofeature, ExecutionContextBasedAutofeature {
+public class AutoverifyEngine implements ExecutionContextBasedAutofeature {
 
     /** Engine that uses the shared verification configuration. */
     public static final AutoverifyEngine SINGLETON = new AutoverifyEngine(AutoverifyConfiguration.SINGLETON);
@@ -29,6 +28,11 @@ public class AutoverifyEngine implements PreExecutionAutofeature, ExecutionConte
                         "Autoverify needs a valid AutoverifyConfiguration",
                         "It was null"
                 ));
+    }
+
+    @Override
+    public Phase getPhase() {
+        return Phase.PRE_EXEC;
     }
 
     /**

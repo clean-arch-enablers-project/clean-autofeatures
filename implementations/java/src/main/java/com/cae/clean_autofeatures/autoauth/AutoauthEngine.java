@@ -1,6 +1,5 @@
 package com.cae.clean_autofeatures.autoauth;
 
-import com.cae.clean_autofeatures.PreExecutionAutofeature;
 import com.cae.clean_autofeatures.autoauth.models.Action;
 import com.cae.clean_autofeatures.autoauth.models.Role;
 import com.cae.clean_execution_context.Actor;
@@ -23,7 +22,7 @@ import static com.cae.clean_ontology.UseCase.Authorization.RBAC;
 import static com.cae.clean_ontology.UseCase.Authorization.SCOPES;
 
 /** Evaluates the authorization declared by a use case before it runs. */
-public class AutoauthEngine implements PreExecutionAutofeature {
+public class AutoauthEngine {
 
     /** Engine using the shared Autoauth configuration. */
     public static final AutoauthEngine SINGLETON = new AutoauthEngine(AutoauthConfiguration.SINGLETON);
