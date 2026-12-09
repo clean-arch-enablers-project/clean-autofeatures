@@ -1,7 +1,6 @@
 package com.cae.clean_autofeatures.autometrics;
 
 import com.cae.clean_autofeatures.ExecutionContextBasedAutofeature;
-import com.cae.clean_autofeatures.PostExecutionAutofeature;
 import com.cae.clean_execution_context.ExecutionContext;
 import com.cae.clean_execution_context.InnerFlowUnit;
 import com.cae.clean_execution_context.Unit;
@@ -13,7 +12,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /** Creates a metric for a completed inner flow and for each of its recorded steps. */
-public class AutometricsEngine implements PostExecutionAutofeature, ExecutionContextBasedAutofeature {
+public class AutometricsEngine implements ExecutionContextBasedAutofeature {
 
     /** The engine that uses the shared Autometrics configuration. */
     public static final AutometricsEngine SINGLETON = new AutometricsEngine(AutometricsConfiguration.SINGLETON);
@@ -31,6 +30,11 @@ public class AutometricsEngine implements PostExecutionAutofeature, ExecutionCon
                         "Autometrics needs a valid AutometricsConfiguration",
                         "It was null"
                 ));
+    }
+
+    @Override
+    public Phase getPhase() {
+        return Phase.POST_EXEC;
     }
 
     /**

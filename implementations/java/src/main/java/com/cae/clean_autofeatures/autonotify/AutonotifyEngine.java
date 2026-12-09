@@ -1,7 +1,6 @@
 package com.cae.clean_autofeatures.autonotify;
 
 import com.cae.clean_autofeatures.ExecutionContextBasedAutofeature;
-import com.cae.clean_autofeatures.PostExecutionAutofeature;
 import com.cae.clean_autofeatures.autonotify.AutonotifyConfiguration.Settings;
 import com.cae.clean_execution_context.ExecutionContext;
 import com.cae.clean_execution_context.InnerFlowUnit;
@@ -13,7 +12,7 @@ import java.util.List;
 import java.util.Optional;
 
 /** Generates operational notifications for completed inner flows and steps. */
-public class AutonotifyEngine implements PostExecutionAutofeature, ExecutionContextBasedAutofeature {
+public class AutonotifyEngine implements ExecutionContextBasedAutofeature {
 
     /** Engine using the shared Autonotify configuration. */
     public static final AutonotifyEngine SINGLETON = new AutonotifyEngine(AutonotifyConfiguration.SINGLETON);
@@ -31,6 +30,11 @@ public class AutonotifyEngine implements PostExecutionAutofeature, ExecutionCont
                         "Autonotify needs a valid AutonotifyConfiguration",
                         "It was null"
                 ));
+    }
+
+    @Override
+    public Phase getPhase() {
+        return Phase.POST_EXEC;
     }
 
     /**

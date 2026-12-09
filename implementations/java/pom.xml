@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>com.clean-arch-enablers</groupId>
     <artifactId>clean-autofeatures</artifactId>
-    <version>1.0.0-RC4</version>
+    <version>1.0.0-RC5</version>
     <name>Clean Autofeatures</name>
     <description>Java implementation of the Clean Autofeatures concept</description>
     <url>https://github.com/clean-arch-enablers-project/clean-autofeatures</url>

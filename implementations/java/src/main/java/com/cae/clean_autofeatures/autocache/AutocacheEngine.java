@@ -1,6 +1,5 @@
 package com.cae.clean_autofeatures.autocache;
 
-import com.cae.clean_autofeatures.DuringExecutionAutofeature;
 import com.cae.clean_autofeatures.autocache.annotations.Autocache;
 import com.cae.clean_execution_context.Unit;
 import com.cae.clean_mapped_exceptions.specifics.InternalMappedException;
@@ -8,7 +7,7 @@ import com.cae.clean_mapped_exceptions.specifics.InternalMappedException;
 import java.util.Optional;
 
 /** Creates local caches and reads or stores results using the current unit's input. */
-public final class AutocacheEngine implements DuringExecutionAutofeature {
+public final class AutocacheEngine {
 
     /** Shared engine for cache creation, lookups, and writes. */
     public static final AutocacheEngine SINGLETON = new AutocacheEngine();
