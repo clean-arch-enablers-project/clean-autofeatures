@@ -9,6 +9,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -113,6 +114,37 @@ class AutodocCatalogTest {
     }
 
     @Test
+    void closesTheInputStreamWhenTheReaderCloses() {
+        var source = new ByteArrayInputStream(new byte[0]) {
+            private boolean closed;
+
+            @Override
+            public void close() {
+                this.closed = true;
+            }
+        };
+        try (var reader = AutodocCatalog.openStream(source)) {
+            assertTrue(reader.next().isEmpty());
+            assertTrue(source.closed);
+        }
+        assertThrows(InternalMappedException.class, () -> AutodocCatalog.openStream(null));
+    }
+
+    @Test
+    void mapsInputStreamCloseFailures() {
+        var source = new ByteArrayInputStream(new byte[0]) {
+            @Override
+            public void close() throws IOException {
+                throw new IOException("close failed");
+            }
+        };
+        var reader = AutodocCatalog.openStream(source);
+        var failure = assertThrows(InternalMappedException.class, reader::close);
+        assertEquals("Autodoc could not close a catalog", failure.getBriefPublicMessage());
+        assertEquals("input stream", failure.getDetails().orElseThrow());
+    }
+
+    @Test
     void mapsFailuresFromTheUnderlyingLineStream(@TempDir Path directory) {
         var path = directory.resolve("autodoc.jsonl");
         var unavailable = Stream.<String>generate(() -> {
@@ -120,7 +152,7 @@ class AutodocCatalogTest {
         }).onClose(() -> {
             throw new UncheckedIOException(new IOException("close failed"));
         });
-        var reader = new AutodocCatalog.Reader(path, unavailable);
+        var reader = new AutodocCatalog.Reader(path.toString(), unavailable);
 
         var readFailure = assertThrows(InternalMappedException.class, reader::next);
         assertEquals("Autodoc could not read a catalog", readFailure.getBriefPublicMessage());

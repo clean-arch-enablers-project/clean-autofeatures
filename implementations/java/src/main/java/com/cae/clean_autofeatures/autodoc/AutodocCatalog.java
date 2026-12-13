@@ -12,12 +12,19 @@ import com.google.gson.JsonSyntaxException;
 import com.google.gson.Strictness;
 
 import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.Closeable;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Objects;
@@ -29,6 +36,7 @@ import java.util.stream.Stream;
 public final class AutodocCatalog {
 
     private static final String BINARY_CLASS_NAME = "binaryClassName";
+    static final String RESOURCE_DIRECTORY = "META-INF/cae/autodoc";
 
     private static final Gson JSON = new GsonBuilder()
             .setStrictness(Strictness.STRICT)
@@ -63,6 +71,118 @@ public final class AutodocCatalog {
         return writeCatalog(requireFile(destination), entries, AutodocCatalog::publishAndOpen);
     }
 
+    static Map<OntologyRole, Path> writeByRole(Path directory, Stream<Entry> entries) {
+        var target = Optional.ofNullable(directory)
+                .orElseThrow(() -> new InternalMappedException("Autodoc requires a catalog directory"))
+                .toAbsolutePath().normalize();
+        try {
+            var parent = Files.createDirectories(target.getParent());
+            var work = Files.createTempDirectory(parent, ".autodoc-");
+            var staged = work.resolve("catalog");
+            var previous = work.resolve("previous");
+            Closeable cleanup = () -> {
+                deleteRoleDirectory(staged);
+                // If restoration failed, the backup keeps this directory nonempty.
+                Files.delete(work);
+            };
+            try (cleanup) {
+                Files.createDirectory(staged);
+                writeRoleFiles(roleFiles(staged), entries);
+                publishRoleFiles(staged, target, previous);
+                deleteRoleDirectory(previous);
+                return Collections.unmodifiableMap(roleFiles(target));
+            }
+        } catch (InternalMappedException failure) {
+            throw failure;
+        } catch (IOException | RuntimeException failure) {
+            throw new InternalMappedException("Autodoc could not write the role catalogs", target.toString(), failure);
+        }
+    }
+
+    private static Map<OntologyRole, Path> roleFiles(Path directory) {
+        var catalogs = new EnumMap<OntologyRole, Path>(OntologyRole.class);
+        for (var role : OntologyRole.values()) {
+            catalogs.put(role, directory.resolve(fileName(role)));
+        }
+        return catalogs;
+    }
+
+    private static String fileName(OntologyRole role) {
+        return switch (role) {
+            case BUSINESS_ENTITY -> "business-entities.jsonl";
+            case USE_CASE -> "use-cases.jsonl";
+            case PORT -> "ports.jsonl";
+            case INBOUND_DEPENDENCY -> "inbound-dependencies.jsonl";
+            case OUTBOUND_DEPENDENCY -> "outbound-dependencies.jsonl";
+        };
+    }
+
+    static Reader openBundled(OntologyRole role, ClassLoader classLoader) {
+        var selectedRole = Optional.ofNullable(role)
+                .orElseThrow(() -> new InternalMappedException("Autodoc requires an ontology role"));
+        var loader = Optional.ofNullable(classLoader)
+                .orElseThrow(() -> new InternalMappedException("Autodoc requires a class loader"));
+        var resource = RESOURCE_DIRECTORY + "/" + fileName(selectedRole);
+        var stream = Optional.ofNullable(loader.getResourceAsStream(resource))
+                .orElseThrow(() -> new InternalMappedException("Autodoc could not find a bundled catalog", resource));
+        return openStream(resource, stream);
+    }
+
+    private static void writeRoleFiles(Map<OntologyRole, Path> files, Stream<Entry> entries) throws IOException {
+        try (var entities = Files.newBufferedWriter(files.get(OntologyRole.BUSINESS_ENTITY));
+             var useCases = Files.newBufferedWriter(files.get(OntologyRole.USE_CASE));
+             var ports = Files.newBufferedWriter(files.get(OntologyRole.PORT));
+             var inbound = Files.newBufferedWriter(files.get(OntologyRole.INBOUND_DEPENDENCY));
+             var outbound = Files.newBufferedWriter(files.get(OntologyRole.OUTBOUND_DEPENDENCY))) {
+            var iterator = entries.iterator();
+            while (iterator.hasNext()) {
+                var entry = iterator.next();
+                var output = switch (entry.documentation().role()) {
+                    case BUSINESS_ENTITY -> entities;
+                    case USE_CASE -> useCases;
+                    case PORT -> ports;
+                    case INBOUND_DEPENDENCY -> inbound;
+                    case OUTBOUND_DEPENDENCY -> outbound;
+                };
+                writeLine(output, entry);
+            }
+        }
+    }
+
+    static synchronized void publishRoleFiles(Path staged, Path target, Path previous) throws IOException {
+        if (Files.notExists(target, LinkOption.NOFOLLOW_LINKS)) {
+            Files.move(staged, target, StandardCopyOption.ATOMIC_MOVE);
+            return;
+        }
+        if (!Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IOException("Autodoc catalog destination is not a directory: " + target);
+        }
+        var catalogs = roleFiles(target);
+        try (var contents = Files.list(target)) {
+            if (contents.anyMatch(path ->
+                    !catalogs.containsValue(path) || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))) {
+                throw new IOException("Autodoc catalog directory contains other files: " + target);
+            }
+        }
+        Files.move(target, previous, StandardCopyOption.ATOMIC_MOVE);
+        var published = false;
+        try {
+            Files.move(staged, target, StandardCopyOption.ATOMIC_MOVE);
+            published = true;
+        } finally {
+            if (!published) {
+                Files.move(previous, target, StandardCopyOption.ATOMIC_MOVE);
+            }
+        }
+    }
+
+    private static void deleteRoleDirectory(Path directory) throws IOException {
+        for (var file : roleFiles(directory).values()) {
+            Files.deleteIfExists(file);
+        }
+        Files.deleteIfExists(directory);
+    }
+
     /**
      * Opens a JSON Lines catalog for reading one entry at a time.
      * @param source the catalog file
@@ -72,10 +192,34 @@ public final class AutodocCatalog {
     public static Reader open(Path source) {
         var file = requireFile(source);
         try {
-            return new Reader(file, Files.lines(file));
+            return new Reader(file.toString(), Files.lines(file));
         } catch (IOException failure) {
-            throw readFailure(file, failure);
+            throw readFailure(file.toString(), failure);
         }
+    }
+
+    /**
+     * Opens a UTF-8 JSON Lines stream for reading one entry at a time.
+     * The returned reader closes the stream at end of input or when closed explicitly.
+     * @param source the input stream whose ownership transfers to the reader
+     * @return a reader the caller must close when finished
+     * @throws InternalMappedException if the input stream is missing
+     */
+    public static Reader openStream(InputStream source) {
+        var stream = Optional.ofNullable(source)
+                .orElseThrow(() -> new InternalMappedException("Autodoc requires a catalog input stream"));
+        return openStream("input stream", stream);
+    }
+
+    private static Reader openStream(String source, InputStream stream) {
+        var input = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8.newDecoder()));
+        return new Reader(source, input.lines().onClose(() -> {
+            try {
+                input.close();
+            } catch (IOException failure) {
+                throw new UncheckedIOException(failure);
+            }
+        }));
     }
 
     /**
@@ -92,7 +236,7 @@ public final class AutodocCatalog {
                     ? decodeLegacy(JSON.fromJson(input, JsonObject.class))
                     : readLines(input);
         } catch (IOException | JsonParseException failure) {
-            throw readFailure(file, failure);
+            throw readFailure(file.toString(), failure);
         }
     }
 
@@ -148,8 +292,8 @@ public final class AutodocCatalog {
         return new JsonSyntaxException("Invalid Autodoc catalog line " + lineNumber, failure);
     }
 
-    private static InternalMappedException readFailure(Path file, Exception failure) {
-        return new InternalMappedException("Autodoc could not read a catalog", file.toString(), failure);
+    private static InternalMappedException readFailure(String source, Exception failure) {
+        return new InternalMappedException("Autodoc could not read a catalog", source, failure);
     }
 
     private static Map<String, Documentation> decodeLegacy(JsonObject contents) {
@@ -213,7 +357,7 @@ public final class AutodocCatalog {
     }
 
     private static Reader publishAndOpen(Path temporary, Path target) throws IOException {
-        var reader = new Reader(target, Files.lines(temporary));
+        var reader = new Reader(target.toString(), Files.lines(temporary));
         var published = false;
         try {
             publish(temporary, target);
@@ -234,10 +378,14 @@ public final class AutodocCatalog {
         try (var output = Files.newBufferedWriter(file)) {
             var iterator = entries.iterator();
             while (iterator.hasNext()) {
-                output.write(JSON.toJson(encodeEntry(iterator.next())));
-                output.write('\n');
+                writeLine(output, iterator.next());
             }
         }
+    }
+
+    private static void writeLine(BufferedWriter output, Entry entry) throws IOException {
+        output.write(JSON.toJson(encodeEntry(entry)));
+        output.write('\n');
     }
 
     @FunctionalInterface
@@ -255,14 +403,14 @@ public final class AutodocCatalog {
     /** Reads a persisted catalog one entry at a time. Close the reader if ending iteration early. */
     public static final class Reader implements AutoCloseable {
 
-        private final Path file;
+        private final String source;
         private final Stream<String> lines;
         private final Iterator<String> iterator;
         private long lineNumber;
         private boolean closed;
 
-        Reader(Path file, Stream<String> lines) {
-            this.file = file;
+        Reader(String source, Stream<String> lines) {
+            this.source = source;
             this.lines = lines;
             this.iterator = lines.iterator();
         }
@@ -283,13 +431,13 @@ public final class AutodocCatalog {
                 this.close();
                 return Optional.empty();
             } catch (UncheckedIOException | JsonParseException failure) {
-                throw readFailure(this.file, failure);
+                throw readFailure(this.source, failure);
             }
         }
 
         /**
-         * Releases the reader's file handle.
-         * @throws InternalMappedException if the file handle cannot be closed
+         * Releases the underlying input.
+         * @throws InternalMappedException if the input cannot be closed
          */
         @Override
         public void close() {
@@ -297,7 +445,7 @@ public final class AutodocCatalog {
             try {
                 this.lines.close();
             } catch (UncheckedIOException failure) {
-                throw new InternalMappedException("Autodoc could not close a catalog", this.file.toString(), failure);
+                throw new InternalMappedException("Autodoc could not close a catalog", this.source, failure);
             }
         }
     }
