@@ -35,7 +35,7 @@ A workflow integration owns the execution context and calls the autofeatures sel
 | Before execution | Run Autoverify (`PRE_EXEC`) against the started context, then call `AutoauthEngine.run(context, useCaseType)` with the class declaring the use case. Perform both checks before running business logic or looking up cached results. |
 | During execution | Resolve cache keys from the current flow or step with Autocache. Convert declared retry policies and register them with Trier around the operation. |
 | After execution | Complete the flow and its steps, then pass the context to Autolog, Autometrics, or Autonotify as configured. These engines report `POST_EXEC`. |
-| During delivery | Run `AutodocEngine` against the selected build outputs to catalog their ontology declarations. |
+| During delivery | Run `AutodocEngine.scanByRole()` against the selected build outputs to catalog their ontology declarations. |
 
 Use `ExecutionContextBasedAutofeature.getPhase()` to determine when to call `run(ExecutionContext)` on a context-based engine. The shared `SINGLETON` engines use the corresponding shared configurations. To isolate settings or writers, construct a configuration and pass it to the engine.
 
@@ -633,9 +633,36 @@ The writer receives one notification for `reserve-stock`.
 
 #### Autodoc
 
-`AutodocEngine.SINGLETON.scan(outputs, classLoader, catalogFile)` builds an [ontology catalog](../../concept/README.md#autodoc) from selected class directories and JARs. Supply the application outputs, a loader that can resolve their types and dependencies, and the destination for the JSON Lines file. The scanner inspects classes without initializing them and writes each entry as it is generated. After publishing the completed file, `scan()` returns a closeable reader.
+`AutodocEngine.SINGLETON.scanByRole(outputs, classLoader, catalogDirectory)` builds [ontology catalogs](../../concept/README.md#autodoc) from selected class directories and JARs. Supply the application outputs, a loader that can resolve their types and dependencies, and a dedicated destination directory. The scanner inspects classes without initializing them, writes each entry as it is generated, and returns the completed file paths keyed by `OntologyRole`.
 
-Call `next()` on the reader to load one entry at a time in binary class name order. Each entry contains the binary class name and its role-specific documentation. `next()` returns an empty optional at the end. Use try-with-resources to release the file handle if you stop early. On Windows, close readers before regenerating the same file. A type with conflicting top-level annotations causes an `InternalMappedException` during the scan.
+The destination contains `business-entities.jsonl`, `use-cases.jsonl`, `ports.jsonl`, `inbound-dependencies.jsonl`, and `outbound-dependencies.jsonl`. Roles without entries have empty files. For a Maven build, a destination such as `${project.build.outputDirectory}/META-INF/cae/autodoc` lets the package step include all five files in the application JAR.
+
+With `clean-autofeatures` on the application's runtime classpath, add this plugin to the application's `<build><plugins>`. Maven passes that module's compiled classes directory to the library's generator during `process-classes`. The generator writes the five files into the directory that Maven packages.
+
+```xml
+<plugin>
+    <groupId>org.codehaus.mojo</groupId>
+    <artifactId>exec-maven-plugin</artifactId>
+    <version>3.0.0</version>
+    <executions>
+        <execution>
+            <id>generate-autodoc</id>
+            <phase>process-classes</phase>
+            <goals><goal>java</goal></goals>
+            <configuration>
+                <mainClass>com.cae.clean_autofeatures.autodoc.AutodocGenerator</mainClass>
+                <arguments>
+                    <argument>${project.build.outputDirectory}</argument>
+                </arguments>
+            </configuration>
+        </execution>
+    </executions>
+</plugin>
+```
+
+At runtime, call `AutodocEngine.SINGLETON.openBundledCatalog(role)` to open the packaged file for that role using the current thread's context class loader. Use `openBundledCatalog(role, applicationLoader)` when you need to select the loader explicitly. Each call opens a fresh reader without scanning classes. A missing resource raises an `InternalMappedException` with its classpath path, while a packaged empty file yields no entries. Use `AutodocCatalog.openStream(input)` when the caller already has a UTF-8 JSONL input stream. The reader owns that stream and closes it at end of input or on explicit close.
+
+Open a returned path with `AutodocCatalog.open(path)` and call `next()` to load one entry at a time in binary class name order. Each entry contains the binary class name and its role-specific documentation. `next()` returns an empty optional at the end. Use try-with-resources to release the file handle if you stop early. On Windows, close readers before regenerating catalogs in the same directory. A type with conflicting top-level annotations causes an `InternalMappedException` during the scan.
 
 Every entry exposes `component()` with the fully qualified Java name and declared fields. Use case and port entries list every public method available on the type, including inherited methods from application classes and interfaces. Other entries list the methods declared by their type. Fields include their types and modifiers. Methods include their return types, modifiers, ordered parameters, and declared exceptions. The scanner skips synthetic members, such as compiler-generated bridge methods.
 
@@ -672,12 +699,13 @@ final class Workspace {
 | `PortDocumentation` | The port's dependency necessity. |
 | `InboundDependencyDocumentation`, `OutboundDependencyDocumentation` | The component's declared direction at the application boundary. |
 
-Each line in the UTF-8 catalog is a complete entry with its own `binaryClassName` and `role`. Use `AutodocCatalog.open(path)` to read an existing JSON Lines file one entry at a time. To load the entire catalog into an immutable map, use `AutodocCatalog.read(path)`, which also accepts JSON files from the previous writer. `AutodocCatalog.write(path, catalog)` can save an existing map as JSON Lines.
+Each line in a UTF-8 catalog is a complete entry with its own `binaryClassName` and `role`. To load a file into an immutable map, use `AutodocCatalog.read(path)`, which also accepts JSON files from the previous writer. `AutodocCatalog.write(path, catalog)` can save an existing map as JSON Lines. `AutodocEngine.scan(outputs, classLoader, catalogFile)` produces a single combined file and returns its reader.
 
 ```java
 import com.cae.clean_autofeatures.autodoc.AutodocCatalog;
 import com.cae.clean_autofeatures.autodoc.AutodocEngine;
 import com.cae.clean_autofeatures.autodoc.Documentation.UseCaseDocumentation;
+import com.cae.clean_ontology.OntologyRole;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -685,14 +713,19 @@ class ApplicationCatalog {
     static void scanAndPrintUseCases(
         Path classesDirectory,
         ClassLoader applicationLoader,
-        Path catalogFile) {
-        try (var reader = AutodocEngine.SINGLETON.scan(List.of(classesDirectory), applicationLoader, catalogFile)) {
-            printUseCases(reader);
-        }
+        Path catalogDirectory) {
+        var catalogs = AutodocEngine.SINGLETON.scanByRole(List.of(classesDirectory), applicationLoader, catalogDirectory);
+        printSavedUseCases(catalogs.get(OntologyRole.USE_CASE));
     }
 
     static void printSavedUseCases(Path catalogFile) {
         try (var reader = AutodocCatalog.open(catalogFile)) {
+            printUseCases(reader);
+        }
+    }
+
+    static void printBundledUseCases() {
+        try (var reader = AutodocEngine.SINGLETON.openBundledCatalog(OntologyRole.USE_CASE)) {
             printUseCases(reader);
         }
     }

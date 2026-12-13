@@ -22,10 +22,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.jar.JarFile;
+import java.util.stream.Stream;
 import java.util.zip.ZipFile;
 
 /** Catalogs the ontology declarations in selected application build outputs. */
@@ -52,13 +54,55 @@ public class AutodocEngine {
         List<Path> outputs,
         ClassLoader classLoader,
         Path catalogFile) {
+        return AutodocCatalog.writeAndOpen(catalogFile, entries(outputs, classLoader));
+    }
+
+    /**
+     * Inspects the selected classes without initializing them and writes one UTF-8 JSON Lines file per role.
+     * Every role gets a file, even when it has no entries. Entries are ordered by binary class name.
+     * @param outputs compiled class directories or JARs to include in the catalog
+     * @param classLoader the loader that can resolve those classes and their dependencies
+     * @param catalogDirectory a dedicated output directory containing only role catalogs, if it already exists
+     * @return immutable paths to the generated catalogs keyed by role
+     * @throws InternalMappedException if an input is missing, a class cannot be inspected,
+     * a type declares conflicting ontology roles, or the catalogs cannot be written
+     */
+    public Map<OntologyRole, Path> scanByRole(
+        List<Path> outputs,
+        ClassLoader classLoader,
+        Path catalogDirectory) {
+        return AutodocCatalog.writeByRole(catalogDirectory, entries(outputs, classLoader));
+    }
+
+    /**
+     * Opens the role's bundled JSON Lines catalog under {@code META-INF/cae/autodoc/}.
+     * The reader decodes one entry at a time without scanning application classes.
+     * @param role the ontology role to read
+     * @param classLoader the application class loader that can open the packaged resource
+     * @return a fresh reader the caller must close when finished
+     * @throws InternalMappedException if an argument or the resource is missing
+     */
+    public AutodocCatalog.Reader openBundledCatalog(OntologyRole role, ClassLoader classLoader) {
+        return AutodocCatalog.openBundled(role, classLoader);
+    }
+
+    /**
+     * Opens the role's bundled catalog using the current thread's context class loader.
+     * @param role the ontology role to read
+     * @return a fresh reader the caller must close when finished
+     * @throws InternalMappedException if the role, context class loader, or resource is missing
+     */
+    public AutodocCatalog.Reader openBundledCatalog(OntologyRole role) {
+        return openBundledCatalog(role, Thread.currentThread().getContextClassLoader());
+    }
+
+    private static Stream<Entry> entries(List<Path> outputs, ClassLoader classLoader) {
         var selectedOutputs = Optional.ofNullable(outputs)
                 .orElseThrow(() -> new InternalMappedException("Autodoc requires a list of build outputs"));
         var loader = Optional.ofNullable(classLoader)
                 .orElseThrow(() -> new InternalMappedException("Autodoc requires a class loader"));
-        var entries = discoverClassNames(selectedOutputs).stream()
+        return discoverClassNames(selectedOutputs).stream()
                 .flatMap(name -> inspect(name, loader).stream().map(documentation -> new Entry(name, documentation)));
-        return AutodocCatalog.writeAndOpen(catalogFile, entries);
     }
 
     private static Set<String> discoverClassNames(List<Path> outputs) {

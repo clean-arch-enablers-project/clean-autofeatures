@@ -60,6 +60,128 @@ class AutodocEngineTest {
     private static boolean relayInitialized;
 
     @Test
+    void generatesOneOrderedCatalogPerRoleAndClearsAbsentRolesOnRescan(@TempDir Path directory) throws IOException {
+        var output = directory.resolve("classes");
+        writeClassFiles(output, Workspace.class, ExternalEntity.class, RenameDocument.class, DocumentStore.class,
+                WebhookRelay.class, CatalogPublisher.class);
+        var destination = directory.resolve("META-INF/cae/autodoc");
+        var engine = AutodocEngine.SINGLETON;
+        var catalogs = engine.scanByRole(List.of(output), LOADER, destination);
+        assertEquals(Map.of(
+                OntologyRole.BUSINESS_ENTITY, destination.resolve("business-entities.jsonl"),
+                OntologyRole.USE_CASE, destination.resolve("use-cases.jsonl"),
+                OntologyRole.PORT, destination.resolve("ports.jsonl"),
+                OntologyRole.INBOUND_DEPENDENCY, destination.resolve("inbound-dependencies.jsonl"),
+                OntologyRole.OUTBOUND_DEPENDENCY, destination.resolve("outbound-dependencies.jsonl")), catalogs);
+        var expected = Map.of(
+                OntologyRole.BUSINESS_ENTITY, List.of(ExternalEntity.class.getName(), Workspace.class.getName()),
+                OntologyRole.USE_CASE, List.of(RenameDocument.class.getName()),
+                OntologyRole.PORT, List.of(DocumentStore.class.getName()),
+                OntologyRole.INBOUND_DEPENDENCY, List.of(WebhookRelay.class.getName()),
+                OntologyRole.OUTBOUND_DEPENDENCY, List.of(CatalogPublisher.class.getName()));
+        for (var catalog : catalogs.entrySet()) {
+            try (var reader = AutodocCatalog.open(catalog.getValue())) {
+                var entries = collectEntries(reader);
+                assertEquals(expected.get(catalog.getKey()), List.copyOf(entries.keySet()));
+                assertTrue(entries.values().stream().allMatch(entry -> entry.role() == catalog.getKey()));
+            }
+        }
+        assertEquals(catalogs, engine.scanByRole(List.of(), LOADER, destination));
+        for (var catalog : catalogs.values()) {
+            assertEquals(0, Files.size(catalog));
+        }
+    }
+
+    @Test
+    void streamsGeneratedCatalogsFromAJarWithoutApplicationClasses(@TempDir Path directory) throws IOException {
+        var output = directory.resolve("classes");
+        writeClassFiles(output, RenameDocument.class);
+        var engine = AutodocEngine.SINGLETON;
+        AutodocGenerator.main(new String[]{output.toString()});
+        var catalogs = output.resolve("META-INF/cae/autodoc");
+        var jar = directory.resolve("catalogs.jar");
+        try (var archive = new JarOutputStream(Files.newOutputStream(jar))) {
+            for (var name : List.of("use-cases.jsonl", "ports.jsonl")) {
+                archive.putNextEntry(new JarEntry("META-INF/cae/autodoc/" + name));
+                Files.copy(catalogs.resolve(name), archive);
+                archive.closeEntry();
+            }
+        }
+
+        try (var loader = new URLClassLoader(new URL[]{jar.toUri().toURL()}, null)) {
+            assertThrows(ClassNotFoundException.class, () -> loader.loadClass(RenameDocument.class.getName()));
+            try (var reader = engine.openBundledCatalog(OntologyRole.USE_CASE, loader)) {
+                var entry = reader.next().orElseThrow();
+                assertEquals(RenameDocument.class.getName(), entry.binaryClassName());
+                assertEquals("documents.rename", assertInstanceOf(UseCaseDocumentation.class, entry.documentation()).requirement());
+                assertTrue(reader.next().isEmpty());
+            }
+            var thread = Thread.currentThread();
+            var previousLoader = thread.getContextClassLoader();
+            thread.setContextClassLoader(loader);
+            try (var reader = engine.openBundledCatalog(OntologyRole.USE_CASE)) {
+                assertEquals(RenameDocument.class.getName(), reader.next().orElseThrow().binaryClassName());
+            } finally {
+                thread.setContextClassLoader(previousLoader);
+            }
+            try (var reader = engine.openBundledCatalog(OntologyRole.PORT, loader)) {
+                assertTrue(reader.next().isEmpty());
+            }
+            var missing = assertThrows(InternalMappedException.class,
+                    () -> engine.openBundledCatalog(OntologyRole.BUSINESS_ENTITY, loader));
+            assertEquals("META-INF/cae/autodoc/business-entities.jsonl", missing.getDetails().orElseThrow());
+            assertThrows(InternalMappedException.class, () -> engine.openBundledCatalog(null, loader));
+            assertThrows(InternalMappedException.class, () -> engine.openBundledCatalog(OntologyRole.USE_CASE, null));
+        }
+    }
+
+    @Test
+    void generatorRequiresACompiledClassesDirectoryArgument() {
+        assertThrows(IllegalArgumentException.class, () -> AutodocGenerator.main(new String[0]));
+    }
+
+    @Test
+    void preservesRoleCatalogsOnScanFailureAndRejectsUnrelatedDestinationFiles(@TempDir Path directory) throws IOException {
+        var output = directory.resolve("classes");
+        var destination = directory.resolve("catalogs");
+        var engine = AutodocEngine.SINGLETON;
+        writeClassFiles(output, CatalogPublisher.class, Workspace.class);
+        var catalogs = engine.scanByRole(List.of(output), LOADER, destination);
+        var entities = catalogs.get(OntologyRole.BUSINESS_ENTITY);
+        var original = Files.readString(entities);
+        writeClassFiles(output, ConflictingType.class);
+        assertThrows(InternalMappedException.class, () -> engine.scanByRole(List.of(output), LOADER, destination));
+        assertEquals(original, Files.readString(entities));
+
+        var unrelated = Files.writeString(destination.resolve("README.txt"), "existing data");
+        assertThrows(InternalMappedException.class, () -> engine.scanByRole(List.of(), LOADER, destination));
+        assertThrows(InternalMappedException.class, () -> engine.scanByRole(List.of(), LOADER, unrelated));
+        assertThrows(InternalMappedException.class, () -> engine.scanByRole(List.of(), LOADER, null));
+        assertEquals("existing data", Files.readString(unrelated));
+        assertEquals(original, Files.readString(entities));
+        var obstructed = Files.createDirectory(directory.resolve("obstructed"));
+        var rolePath = Files.createDirectory(obstructed.resolve("ports.jsonl"));
+        assertThrows(InternalMappedException.class, () -> engine.scanByRole(List.of(), LOADER, obstructed));
+        assertTrue(Files.isDirectory(rolePath));
+        try (var files = Files.list(directory)) {
+            assertEquals(List.of(destination, output, obstructed), files.sorted().toList());
+        }
+    }
+
+    @Test
+    void restoresPreviousRoleCatalogsWhenTheStagedDirectoryCannotBePublished(@TempDir Path directory) throws IOException {
+        var destination = Files.createDirectory(directory.resolve("catalogs"));
+        var existing = Files.writeString(destination.resolve("ports.jsonl"), "previous catalog");
+        var backup = directory.resolve("previous");
+
+        assertThrows(IOException.class,
+                () -> AutodocCatalog.publishRoleFiles(directory.resolve("missing"), destination, backup));
+
+        assertEquals("previous catalog", Files.readString(existing));
+        assertFalse(Files.exists(backup));
+    }
+
+    @Test
     void catalogsTheSelectedTypesWithoutInitializingThem(@TempDir Path output) throws IOException {
         writeClassFiles(output, Workspace.class, RenameDocument.class, DocumentStore.class,
                 WebhookRelay.class, CatalogPublisher.class, Helper.class);
