@@ -20,7 +20,7 @@ Add this dependency to the `<dependencies>` section of your application's `pom.x
 <dependency>
     <groupId>com.clean-arch-enablers</groupId>
     <artifactId>clean-autofeatures</artifactId>
-    <version>1.0.0-RC4</version>
+    <version>1.0.0-RC7</version>
 </dependency>
 ```
 
